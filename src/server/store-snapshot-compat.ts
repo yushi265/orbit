@@ -2,6 +2,7 @@ import { projectIssueDisplaySettingsSchema } from "../shared/contracts/project-d
 import { issueSearchQuerySchema } from "../shared/contracts/issue-core";
 import { issueQuerySchema } from "../shared/contracts/issues";
 import { canonicalJson } from "../shared/canonical-json";
+import { agentNameSchema } from "../shared/contracts/agent";
 import type { OrbitStoreSnapshot } from "./store";
 
 const META = "__orbitRollback";
@@ -214,8 +215,41 @@ function query(value: unknown): unknown {
   if (!record(value) || !record(value.filter) || value.filter.due !== "next7") return value;
   return { ...value, filter: { ...value.filter, due: "upcoming" } };
 }
+// 旧版のIssue詳細はActivityを strictObject で検証するため、Activity直下に項目を足すと
+// ロールバック後に500になる。旧版が z.record で素通しして保存し直す after の中へ退避する。
+const ACTOR = "__orbitActor";
+function encodeActivityActor(activity: RecordValue): void {
+  if (activity.actorCredential === undefined && activity.claimedAgent === undefined) return;
+  const { actorCredential, claimedAgent } = activity;
+  delete activity.actorCredential;
+  delete activity.claimedAgent;
+  activity.after = {
+    ...(record(activity.after) ? activity.after : {}),
+    [ACTOR]: { version: 1, actorCredential, claimedAgent },
+  };
+}
+function decodeActivityActor(activity: RecordValue): void {
+  if (!record(activity.after) || !Object.hasOwn(activity.after, ACTOR)) return;
+  const value = activity.after[ACTOR];
+  if (
+    !record(value) ||
+    Object.keys(value).sort().join(",") !== "actorCredential,claimedAgent,version" ||
+    value.version !== 1 ||
+    value.actorCredential !== "agent_token" ||
+    !agentNameSchema.safeParse(value.claimedAgent).success ||
+    Object.hasOwn(activity, "actorCredential") ||
+    Object.hasOwn(activity, "claimedAgent")
+  )
+    invalid();
+  const after = { ...activity.after };
+  delete after[ACTOR];
+  activity.after = Object.keys(after).length === 0 ? null : after;
+  activity.actorCredential = value.actorCredential;
+  activity.claimedAgent = value.claimedAgent;
+}
 export function encodeStoreSnapshot(snapshot: OrbitStoreSnapshot): unknown {
   const result = structuredClone(snapshot);
+  for (const activity of result.activities) encodeActivityActor(activity as unknown as RecordValue);
   for (const kind of ["projectDisplayPreferences", "recentSearches", "views"] as const) {
     for (const entry of result[kind]) {
       const item = entry as unknown as RecordValue;
@@ -287,6 +321,8 @@ export function decodeStoreSnapshot(snapshot: unknown): unknown {
       delete item[META];
     }
   }
+  if (Array.isArray(result.activities))
+    for (const activity of result.activities) if (record(activity)) decodeActivityActor(activity);
   if (Array.isArray(result.receipts)) {
     for (const item of result.receipts) {
       if (!record(item)) continue;

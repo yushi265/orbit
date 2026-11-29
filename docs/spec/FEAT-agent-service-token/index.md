@@ -83,7 +83,7 @@ GET /api/v1/issues/:id ← decodeStoreSnapshot（after.__orbitActor を元へ）
 | AC | 単体 | レイヤー内結合 |
 |----|------|--------------|
 | AC-1 | — | `auth-agent-token.test.ts`（jose mock + D1 stub） |
-| AC-2 | — | `auth-agent-token.test.ts`＋既存`auth-service-token*.test.ts` / `auth.test.ts` / `auth-owner-boundary.test.ts`が変更なしでgreen |
+| AC-2 | — | `auth-agent-token.test.ts`＋既存`auth-service-token*.test.ts` / `auth.test.ts` / `auth-owner-boundary.test.ts`がgreen（`OwnerContext.credential`が必須項目になるため、`resolveOwner`の戻り値を`toEqual`で固定している期待値と、`resolveOwner`を差し替えるテストのOwner fixtureに`credential: "owner"`を足すだけで、ほかの期待値は変えない） |
 | AC-3 | — | `auth-agent-token.test.ts`（デシジョンテーブル） |
 | AC-4 | — | `api-agent-token.test.ts`（GET全13本の表駆動） |
 | AC-5 | — | `api-agent-token.test.ts`（3本の正常系・代表的な異常系） |

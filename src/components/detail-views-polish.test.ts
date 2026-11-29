@@ -445,3 +445,52 @@ describe("AC-5 設定のカラーテーマswatch", () => {
           expect(value, `${rule.selectors} ${property}`).not.toMatch(/!important/);
   });
 });
+
+describe("FEAT-agent-service-token AC-11 変更履歴の申告名", () => {
+  it("[代表値] エージェントのActivityにだけ操作名と日時の間に「エージェント（申告: hermes）」が出る", async () => {
+    const base = { userId: "owner-1", entityType: "issue", entityId: "issue-1", before: null };
+    fetchMock.mockImplementation(async (path: string) => ({
+      ok: true,
+      status: 200,
+      json: async () =>
+        path === "/api/v1/issues/issue-1"
+          ? {
+              ...reviewDetail(),
+              activity: [
+                {
+                  ...base,
+                  id: "activity-agent",
+                  action: "created",
+                  actorType: "user",
+                  actorCredential: "agent_token",
+                  claimedAgent: "hermes",
+                  after: { title: "牛乳を買う" },
+                  createdAt: 2,
+                },
+                {
+                  ...base,
+                  id: "activity-owner",
+                  action: "updated",
+                  actorType: "user",
+                  after: null,
+                  createdAt: 1,
+                },
+              ],
+            }
+          : {},
+    }));
+    await renderDetail();
+    const items = [...doc().querySelectorAll(".activity-item")];
+    expect(items).toHaveLength(2);
+    const [agent, owner] = items;
+    const agentTexts = [...agent.querySelectorAll(":scope > div > *")].map(
+      (node) => node.textContent,
+    );
+    expect(agentTexts[0]).toBe("created");
+    expect(agentTexts[1]).toBe("エージェント（申告: hermes）");
+    expect(agentTexts).toHaveLength(3);
+    expect(agent.querySelectorAll(".activity-actor")).toHaveLength(1);
+    expect(owner.querySelector(".activity-actor")).toBeNull();
+    expect(owner.querySelectorAll(":scope > div > *")).toHaveLength(2);
+  });
+});

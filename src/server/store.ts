@@ -32,6 +32,8 @@ import {
   priorities,
   runSteps,
   workflowCategories,
+  OWNER_ACTOR,
+  type RequestActor,
 } from "./model";
 import { conflict, locked, notFound, validationError } from "./errors";
 import { canonicalMutationJson } from "../shared/canonical-json";
@@ -632,7 +634,9 @@ export class OrbitStore {
       items("activities").every(
         (entry) =>
           isRecord(entry) &&
-          ["user", "system:manual-run", "system:automation"].includes(entry.actorType as string),
+          ["user", "system:manual-run", "system:automation"].includes(entry.actorType as string) &&
+          ((entry.actorCredential === undefined && entry.claimedAgent === undefined) ||
+            (entry.actorCredential === "agent_token" && typeof entry.claimedAgent === "string")),
       ) &&
       hasTypes("outbox", {
         strings: ["id", "userId", "type", "dedupeKey", "status"],
@@ -1271,6 +1275,7 @@ export class OrbitStore {
     before: Record<string, unknown> | null,
     after: Record<string, unknown> | null,
     actorType: ActivityEvent["actorType"] = "user",
+    actor: RequestActor = OWNER_ACTOR,
   ): void {
     if (this.activities.some((item) => item.userId === userId && item.mutationKey === mutationKey))
       return;
@@ -1281,6 +1286,9 @@ export class OrbitStore {
       entityId,
       action,
       actorType,
+      ...(actor.credential === "agent_token"
+        ? { actorCredential: actor.credential, claimedAgent: actor.claimedAgent }
+        : {}),
       mutationKey,
       before,
       after,
@@ -1397,7 +1405,13 @@ export class OrbitStore {
     return this.issueSummary(issue);
   }
 
-  createIssue(userId: string, input: CreateIssueInput, bypassLock = false): Issue {
+  // Memory Storeは1プロセスで共有されるため、操作者をインスタンスに持たせると並行リクエストで混ざる。
+  createIssue(
+    userId: string,
+    input: CreateIssueInput,
+    bypassLock = false,
+    actor: RequestActor = OWNER_ACTOR,
+  ): Issue {
     this.assertOwner(userId);
     if (!bypassLock) this.assertUnlocked(userId);
     const existing = this.checkReceipt<Issue>(userId, "issue.create", input.idempotencyKey, input);
@@ -1463,10 +1477,17 @@ export class OrbitStore {
     if (automaticCycle) issue.cycleId = automaticCycle.id;
     preferences.issueCounter = number;
     this.issues.set(issue.id, issue);
-    this.recordActivity(userId, "issue", issue.id, "created", input.idempotencyKey, null, {
-      identifier: issue.identifier,
-      title: issue.title,
-    });
+    this.recordActivity(
+      userId,
+      "issue",
+      issue.id,
+      "created",
+      input.idempotencyKey,
+      null,
+      { identifier: issue.identifier, title: issue.title },
+      "user",
+      actor,
+    );
     this.recordOutbox(userId, "issue.created", `issue.created:${issue.id}`, { issueId: issue.id });
     if (automaticCycle)
       this.recordAutomaticCycleAssignment(
@@ -1685,7 +1706,12 @@ export class OrbitStore {
     };
   }
 
-  createIssueNote(userId: string, issueId: string, input: NoteMutationInput): IssueNote {
+  createIssueNote(
+    userId: string,
+    issueId: string,
+    input: NoteMutationInput,
+    actor: RequestActor = OWNER_ACTOR,
+  ): IssueNote {
     this.assertUnlocked(userId);
     const existing = this.checkReceipt<IssueNote>(
       userId,
@@ -1707,10 +1733,17 @@ export class OrbitStore {
       deletedAt: null,
     };
     this.notes.set(note.id, note);
-    this.recordActivity(userId, "issue", issueId, "note.created", input.idempotencyKey, null, {
-      noteId: note.id,
-      bodyLength: [...note.body].length,
-    });
+    this.recordActivity(
+      userId,
+      "issue",
+      issueId,
+      "note.created",
+      input.idempotencyKey,
+      null,
+      { noteId: note.id, bodyLength: [...note.body].length },
+      "user",
+      actor,
+    );
     this.recordOutbox(userId, "issue.note.created", `issue.note.created:${note.id}`, {
       issueId,
       noteId: note.id,
@@ -1984,7 +2017,12 @@ export class OrbitStore {
     return items;
   }
 
-  updateIssue(userId: string, input: UpdateIssueInput, runId?: string): Issue {
+  updateIssue(
+    userId: string,
+    input: UpdateIssueInput,
+    runId?: string,
+    actor: RequestActor = OWNER_ACTOR,
+  ): Issue {
     this.assertOwner(userId);
     this.assertUnlocked(userId, runId);
     const existing = this.checkReceipt<Issue>(userId, "issue.update", input.idempotencyKey, input);
@@ -2050,6 +2088,8 @@ export class OrbitStore {
         priority: issue.priority,
         cycleId: issue.cycleId,
       },
+      "user",
+      actor,
     );
     this.recordOutbox(userId, "issue.updated", `issue.updated:${issue.id}:${issue.version}`, {
       issueId: issue.id,

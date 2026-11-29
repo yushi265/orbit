@@ -176,6 +176,7 @@ encode（D1へ書く直前）: `actorCredential`を持つActivityごとに、2�
 - `src/server/store.ts`: `recordActivity`の引数に`actor`、`createIssue` / `updateIssue` / `createIssueNote`の`actor`引数、`isSnapshot`の検証、`getIssueDetail`はそのまま（2項目は`mutationKey`除去後に残る）。
 - `src/server/api.ts`: `createIssue` / `updateIssue` / `createIssueNote`だけ`withOwner(..., {}, { agentWritable: true })`にし、`actor`をStoreへ渡す。
 - `src/server/store-snapshot-compat.ts`: `__orbitActor`のencode / decode。
+- 既存テスト: `OwnerContext.credential`が必須になるので、`resolveOwner`の戻り値を`toEqual`で固定している期待値（`auth-service-token.test.ts`・`auth-owner-boundary.test.ts`）と、`resolveOwner`を差し替えるOwner fixture（`store-session.test.ts`ほか）に`credential: "owner"`を足す。判定・期待値はほかに変えない。`ERROR_STATUS_BY_CODE`を丸ごと固定している`src/shared/contracts.test.ts`には`FORBIDDEN: 403`を足す。
 - テスト: `src/server/auth-agent-token.test.ts`（新規）、`src/server/api-agent-token.test.ts`（新規）、`src/server/store-snapshot-compat.test.ts`（追記）、`src/shared/contracts/contracts.test.ts`（追記）。
 - 文書: `docs/external-api.md`、`docs/deployment.md`、`docs/ai-dlc/codekb/shared.md`、`docs/architecture.md`（認証の節があれば1行）。
 

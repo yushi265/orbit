@@ -1,4 +1,10 @@
+import type { D1Database } from "@cloudflare/workers-types";
 import { describe, expect, it } from "vitest";
+import { readStoreSnapshot, writeStoreSnapshot } from "../db/repositories/store-snapshot";
+import { issueDetailResponseSchema } from "../shared/contracts/issue-detail";
+import { json, withOwner } from "./http";
+import { openStoreSession } from "./store-session";
+import { FakeD1 } from "./store-session.test-fixtures";
 import {
   defaultProjectIssueDisplaySettings,
   type ProjectIssueDisplayOrder,
@@ -483,4 +489,191 @@ it.each(
     );
   }
   expect(saved).toEqual(before);
+});
+
+const ACTOR = "__orbitActor";
+const AGENT = { credential: "agent_token", claimedAgent: "hermes" } as const;
+const LEGACY_ACTIVITY_KEYS = [
+  "action",
+  "actorType",
+  "after",
+  "before",
+  "createdAt",
+  "entityId",
+  "entityType",
+  "id",
+  "mutationKey",
+  "userId",
+];
+const LEGACY_PRIVATE_KEY_PARTS = ["mutationkey", "locktoken", "admissiontoken", "cookie", "email"];
+function agentSnapshot() {
+  const { store } = fixture();
+  const issue = store.createIssue(
+    OWNER,
+    { idempotencyKey: "agent-create", title: "エージェント作成" },
+    false,
+    AGENT,
+  );
+  store.updateIssue(
+    OWNER,
+    { id: issue.id, version: 1, patch: { priority: "low" }, idempotencyKey: "agent-update" },
+    undefined,
+    AGENT,
+  );
+  store.createIssueNote(OWNER, issue.id, { idempotencyKey: "agent-note", body: "メモ" }, AGENT);
+  store.createIssue(OWNER, { idempotencyKey: "owner-create", title: "Owner作成" });
+  return { store, issue, snapshot: store.toSnapshot() };
+}
+function agentActivity(snapshot: OrbitStoreSnapshot) {
+  return raw(snapshot.activities.find((item) => item.mutationKey === "agent-create")!);
+}
+
+describe("Activityの申告名のD1境界退避（__orbitActor）", () => {
+  it("[代表値] encodeは申告名つきActivityの2項目をafter.__orbitActorへ移す", () => {
+    const { snapshot } = agentSnapshot();
+    const saved = encodeStoreSnapshot(snapshot) as OrbitStoreSnapshot;
+    const activity = agentActivity(saved);
+    expect(activity).not.toHaveProperty("actorCredential");
+    expect(activity).not.toHaveProperty("claimedAgent");
+    expect(activity.after).toEqual({
+      identifier: expect.any(String),
+      title: "エージェント作成",
+      [ACTOR]: { version: 1, actorCredential: "agent_token", claimedAgent: "hermes" },
+    });
+    expect(agentActivity(snapshot)).toMatchObject({
+      actorCredential: "agent_token",
+      claimedAgent: "hermes",
+    });
+  });
+
+  it("[代表値] decode(encode(x))はxに戻る（afterがnullの場合を含む）", () => {
+    const { snapshot } = agentSnapshot();
+    expect(decodeStoreSnapshot(encodeStoreSnapshot(snapshot))).toEqual(snapshot);
+    agentActivity(snapshot).after = null;
+    const saved = encodeStoreSnapshot(snapshot) as OrbitStoreSnapshot;
+    expect(agentActivity(saved).after).toEqual({
+      [ACTOR]: { version: 1, actorCredential: "agent_token", claimedAgent: "hermes" },
+    });
+    expect(decodeStoreSnapshot(saved)).toEqual(snapshot);
+  });
+
+  it("[代表値] 申告名のないActivityはencode・decodeで変わらない", () => {
+    const { store } = fixture();
+    store.createIssue(OWNER, { idempotencyKey: "plain", title: "普通" });
+    const snapshot = store.toSnapshot();
+    const saved = encodeStoreSnapshot(snapshot) as OrbitStoreSnapshot;
+    expect(saved.activities).toEqual(snapshot.activities);
+    expect(decodeStoreSnapshot(saved)).toEqual(snapshot);
+  });
+
+  it.each([
+    ["version 2", (meta: RawRecord) => (meta.version = 2)],
+    ["actorCredential owner", (meta: RawRecord) => (meta.actorCredential = "owner")],
+    ["claimedAgent 大文字", (meta: RawRecord) => (meta.claimedAgent = "Hermes")],
+    ["余計なキー", (meta: RawRecord) => (meta.extra = true)],
+    [
+      "Activity直下にも2項目",
+      (_meta: RawRecord, activity: RawRecord) => {
+        activity.actorCredential = "agent_token";
+        activity.claimedAgent = "hermes";
+      },
+    ],
+    [
+      "__orbitActorが配列",
+      (_meta: RawRecord, activity: RawRecord) => {
+        raw(activity.after as object)[ACTOR] = [];
+      },
+    ],
+  ] as const)("[同値分割] 不正な__orbitActor（%s）は固定Errorで読込を拒否する", (_name, mutate) => {
+    const saved = encodeStoreSnapshot(agentSnapshot().snapshot) as OrbitStoreSnapshot;
+    const activity = agentActivity(saved);
+    mutate(raw(raw(activity.after as object)[ACTOR] as object), activity);
+    expect(() => decodeStoreSnapshot(saved)).toThrow(
+      new Error("Invalid OrbitStore rollback metadata"),
+    );
+  });
+
+  it("[代表値] encode済みActivityは旧版のキー集合だけを持ち、afterのキーは旧版の秘密語フィルタに掛からない", () => {
+    const saved = encodeStoreSnapshot(agentSnapshot().snapshot) as OrbitStoreSnapshot;
+    for (const activity of saved.activities) {
+      expect(Object.keys(activity).every((key) => LEGACY_ACTIVITY_KEYS.includes(key))).toBe(true);
+      for (const change of [activity.before, activity.after])
+        for (const key of Object.keys(change ?? {}))
+          expect(LEGACY_PRIVATE_KEY_PARTS.some((part) => key.toLowerCase().includes(part))).toBe(
+            false,
+          );
+    }
+  });
+
+  it.each([
+    ["actorCredentialだけ", { actorCredential: "agent_token" }],
+    ["claimedAgentだけ", { claimedAgent: "hermes" }],
+    ["未知のactorCredential", { actorCredential: "owner", claimedAgent: "hermes" }],
+    ["文字列以外のclaimedAgent", { actorCredential: "agent_token", claimedAgent: 1 }],
+  ])("[同値分割] OrbitStore.fromSnapshotは操作者項目の不正（%s）を拒否する", (_name, fields) => {
+    const snapshot = agentSnapshot().snapshot;
+    const activity = raw(snapshot.activities.find((item) => item.mutationKey === "owner-create")!);
+    Object.assign(activity, fields);
+    expect(() => OrbitStore.fromSnapshot(snapshot, undefined, OWNER)).toThrow(
+      "Invalid OrbitStore snapshot",
+    );
+  });
+});
+
+describe("D1 Session経由の申告名", () => {
+  const environment = (database: D1Database) => ({ APP_ENV: "production", DB: database });
+  const owner = {
+    userId: OWNER,
+    email: "compat@example.com",
+    accessAuthenticated: true,
+    credential: "owner" as const,
+  };
+
+  it("[代表値] D1に保存して読み直したIssue詳細は申告名を返し、__orbitActorを出さない", async () => {
+    const database = new FakeD1() as unknown as D1Database;
+    const { snapshot, issue } = agentSnapshot();
+    await writeStoreSnapshot(database, OWNER, 0, encodeStoreSnapshot(snapshot), NOW);
+    const response = await withOwner(
+      new Request(`https://orbit.example/api/v1/issues/${issue.id}`),
+      async ({ owner: context, requestId }) =>
+        json(
+          issueDetailResponseSchema.parse(context.store.getIssueDetail(OWNER, issue.id)),
+          200,
+          requestId,
+        ),
+      {
+        resolveOwner: async () => owner,
+        openStoreSession: (userId, email) => openStoreSession(userId, email, environment(database)),
+      },
+    );
+    expect(response.status).toBe(200);
+    const text = await response.text();
+    expect(text).not.toContain(ACTOR);
+    const detail = JSON.parse(text) as {
+      activity: Array<{ action: string; actorCredential?: string; claimedAgent?: string }>;
+    };
+    expect(detail.activity.find((event) => event.action === "created")).toMatchObject({
+      actorCredential: "agent_token",
+      claimedAgent: "hermes",
+    });
+  });
+
+  it("[代表値] D1上の__orbitActorが不正ならSession読込を拒否し、D1を上書きしない", async () => {
+    const database = new FakeD1() as unknown as D1Database;
+    const saved = encodeStoreSnapshot(agentSnapshot().snapshot) as OrbitStoreSnapshot;
+    raw(raw(agentActivity(saved).after as object)[ACTOR] as object).version = 2;
+    await writeStoreSnapshot(database, OWNER, 0, saved, NOW);
+    const before = await readStoreSnapshot(database, OWNER);
+    const response = await withOwner(
+      new Request("https://orbit.example/api/v1/bootstrap"),
+      async ({ requestId }) => json({}, 200, requestId),
+      {
+        resolveOwner: async () => owner,
+        openStoreSession: (userId, email) => openStoreSession(userId, email, environment(database)),
+      },
+    );
+    expect(response.status).toBe(500);
+    expect(await response.text()).not.toContain("hermes");
+    expect(await readStoreSnapshot(database, OWNER)).toEqual(before);
+  });
 });

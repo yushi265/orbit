@@ -1,12 +1,19 @@
 import { resolveOwner, runtimeEnv, OwnerContext, type RuntimeEnvironment } from "./auth";
 import { resolveLocalOrigins, resolveRuntimeConfig } from "./runtime-config";
-import { ServiceError, validationError } from "./errors";
+import { ServiceError, forbidden, validationError } from "./errors";
 import { openStoreSession } from "./store-session";
 import type { OrbitStore } from "./store";
+import { OWNER_ACTOR, type RequestActor } from "./model";
+import { AGENT_NAME_HEADER, agentNameSchema } from "../shared/contracts/agent";
 
 export interface HandlerContext {
   owner: OwnerContext & { store: OrbitStore };
+  actor: RequestActor;
   requestId: string;
+}
+
+export interface HandlerAccess {
+  agentWritable?: true;
 }
 
 export interface HandlerDependencies {
@@ -96,6 +103,7 @@ export async function withOwner(
   request: Request,
   handler: (context: HandlerContext) => Promise<Response>,
   dependencies: HandlerDependencies = {},
+  access: HandlerAccess = {},
 ): Promise<Response> {
   const id = requestId();
   try {
@@ -116,6 +124,7 @@ export async function withOwner(
       throw new ServiceError(400, "VALIDATION_ERROR", "同一OriginのMutationだけを受け付けます。");
     }
     const resolvedOwner = await (dependencies.resolveOwner ?? resolveOwner)(request, environment);
+    const actor = resolveActor(request, resolvedOwner, isMutation, access);
     const session = await (dependencies.openStoreSession ?? openStoreSession)(
       resolvedOwner.userId,
       resolvedOwner.email,
@@ -124,7 +133,7 @@ export async function withOwner(
     const owner = { ...resolvedOwner, store: session.store };
     let response: Response;
     try {
-      response = await handler({ owner, requestId: id });
+      response = await handler({ owner, actor, requestId: id });
     } catch (error) {
       if (
         request.method === "POST" &&
@@ -149,6 +158,27 @@ export async function withOwner(
       id,
     );
   }
+}
+
+// URLの許可表ではなくhandlerの宣言で許可するのは、/issues/bulk と /issues/:issueId の取り違えや
+// ルート追加時の登録漏れで、エージェントに意図しない更新系が開くのを防ぐため。
+function resolveActor(
+  request: Request,
+  owner: OwnerContext,
+  isMutation: boolean,
+  access: HandlerAccess,
+): RequestActor {
+  if (owner.credential !== "agent_token" || !isMutation) return OWNER_ACTOR;
+  if (access.agentWritable !== true)
+    throw forbidden("エージェント用トークンではこの操作はできません。");
+  const claimed = agentNameSchema.safeParse(request.headers.get(AGENT_NAME_HEADER));
+  if (!claimed.success)
+    throw validationError({
+      [AGENT_NAME_HEADER]: [
+        "X-Orbit-Agentに1〜32文字の小文字英数字・-・_でエージェント名を指定してください。",
+      ],
+    });
+  return { credential: "agent_token", claimedAgent: claimed.data };
 }
 
 export function parseNumber(value: string | null, fallback: number): number {

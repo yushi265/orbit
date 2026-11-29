@@ -101,6 +101,8 @@ export interface ActivityViewModel {
   entityId: string;
   action: string;
   actorType: string;
+  actorCredential?: "agent_token";
+  claimedAgent?: string;
   before: Record<string, unknown> | null;
   after: Record<string, unknown> | null;
   createdAt: number;

@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 
+import { AGENT_NAME_HEADER, agentNameSchema } from "./agent";
+import { activityViewSchema } from "./issue-detail";
+
 import {
   COLOR_THEME_VALUES,
   CYCLE_STATUS_VALUES,
@@ -99,6 +102,11 @@ describe("共有 wire enum", () => {
 });
 
 describe("ErrorEnvelope", () => {
+  it("[代表値] FORBIDDENは403のerror codeとして受け入れる", () => {
+    expect(errorCodeSchema.safeParse("FORBIDDEN").success).toBe(true);
+    expect(ERROR_CODE_STATUS.FORBIDDEN).toBe(403);
+  });
+
   it("各 error code を指定 HTTP status へ一意に対応付ける", () => {
     expect(ERROR_CODE_STATUS).toEqual({
       AUTH_REQUIRED: 401,
@@ -110,6 +118,7 @@ describe("ErrorEnvelope", () => {
       OPERATION_IN_PROGRESS: 423,
       RUN_REQUIRES_RESUME: 409,
       BACKGROUND_RUN_REJECTED: 409,
+      FORBIDDEN: 403,
       INTERNAL_ERROR: 500,
     });
 
@@ -461,5 +470,52 @@ describe("Tiptap document / transport", () => {
     expect(classifyTransportFailure({ status: 500 })).toEqual("server_error");
     expect(classifyTransportFailure({ status: 408 })).toEqual("timeout");
     expect(classifyTransportFailure({ offline: true })).toEqual("offline");
+  });
+});
+
+describe("エージェント申告名・Activityの操作者", () => {
+  it("[境界値] agentNameSchemaは1〜32文字を受け、0文字と33文字を拒否する", () => {
+    expect(agentNameSchema.safeParse("a").success).toBe(true);
+    expect(agentNameSchema.safeParse("a".repeat(32)).success).toBe(true);
+    expect(agentNameSchema.safeParse("a".repeat(33)).success).toBe(false);
+    expect(agentNameSchema.safeParse("").success).toBe(false);
+  });
+
+  it("[同値分割] agentNameSchemaは小文字英数字始まりの小文字英数字・-・_だけを受ける", () => {
+    for (const name of ["hermes", "orca-bot", "grok_2"])
+      expect(agentNameSchema.safeParse(name).success).toBe(true);
+    for (const name of ["Hermes", "hermes.bot", "_hermes", "hermes bot"])
+      expect(agentNameSchema.safeParse(name).success).toBe(false);
+    expect(AGENT_NAME_HEADER).toBe("X-Orbit-Agent");
+  });
+
+  it("[デシジョンテーブル] activityViewSchemaは操作者の2項目を両方あるか両方ないときだけ受ける", () => {
+    const base = {
+      id: "activity_1",
+      userId: "owner-1",
+      entityType: "issue",
+      entityId: "issue_1",
+      action: "created",
+      actorType: "user",
+      before: null,
+      after: { title: "牛乳を買う" },
+      createdAt: 1,
+    };
+    expect(activityViewSchema.safeParse(base).success).toBe(true);
+    expect(
+      activityViewSchema.safeParse({
+        ...base,
+        actorCredential: "agent_token",
+        claimedAgent: "hermes",
+      }).success,
+    ).toBe(true);
+    expect(activityViewSchema.safeParse({ ...base, actorCredential: "agent_token" }).success).toBe(
+      false,
+    );
+    expect(activityViewSchema.safeParse({ ...base, claimedAgent: "hermes" }).success).toBe(false);
+    expect(
+      activityViewSchema.safeParse({ ...base, actorCredential: "owner", claimedAgent: "hermes" })
+        .success,
+    ).toBe(false);
   });
 });

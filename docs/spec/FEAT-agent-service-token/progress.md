@@ -20,23 +20,28 @@
 
 - [x] Gate 1 要件＋Stage 宣言 承認（2026-11-29 yuki）
 - [x] Gate 2 spec 承認（2026-11-29 yuki。Q1: 作成時のProject指定は許す / Q2: 申告名なし・形式違反は400 / Q3: スクリプト・スキル対応はこのPRに入れない）
-- [ ] codekb 差分追記済み（`docs/ai-dlc/codekb/shared.md`の外部botの項）
+- [x] codekb 差分追記済み（`docs/ai-dlc/codekb/shared.md`の外部botの項）
 - [ ] Gate 3 コミット対象 承認
 
 ## 現在位置
 
-- 現 Stage: 3+4 TDD（ブランチ`feature/FEAT-agent-service-token`。spec は承認済みで最初のコミットに入れる）
-- 次の一手: T1 から RED を書く。
+- 現 Stage: 8 成果提示（T1〜T7 実装済み・品質ゲート pass。PR でCodex・reviewerのレビュー待ち）
+- 次の一手: レビュー指摘への対応。マージ前に本ファイルを除去する。
+
+## 証跡
+
+- RED→GREEN: T1〜T6 は各テストを先に書いて失敗を確認してから実装した（contracts・auth-agent-token・api-agent-token・store-snapshot-compat・activity-actor・detail-views-polish）。D1 Session経由の2本は codec 実装後に追加した結合の確認。
+- AC-10 の実旧Store検証: `git worktree`で`e8d4b57`を展開し、コミットしない vitest harness で「新版encode → 旧`OrbitStore.fromSnapshot` → `getIssueDetail` → 旧`issueDetailResponseSchema.parse`成功 → 旧`updateIssue` → 旧encode → 新版decodeで申告名3件が残り、旧版のActivityには2項目なし」を確認。対照として、退避せずActivity直下に2項目を置くと旧版のschemaで落ちることも確認した。
 
 ## 実装タスク計画（順序付き）
 
-- [ ] T1 [service] AC-6,AC-7,AC-8 依存:なし — 共有契約: `FORBIDDEN`・`agentNameSchema`・`activityViewSchema`の2項目（contracts.test.ts）
-- [ ] T2 [service] AC-1,AC-2,AC-3 依存:T1 — `resolveOwner`の判定表と`OwnerContext.credential`（auth-agent-token.test.ts）
-- [ ] T3 [service] AC-4,AC-5,AC-6,AC-7 依存:T2 — `withOwner`の権限判定・申告名検証・3handlerの`agentWritable`（api-agent-token.test.ts・route inventory）
-- [ ] T4 [service] AC-8,AC-9 依存:T3 — Store methodの`actor`引数とActivityへの記録・`isSnapshot`検証
-- [ ] T5 [service] AC-10 依存:T4 — `store-snapshot-compat`の`__orbitActor`と実`e8d4b57` Storeでの往復確認
-- [ ] T6 [ui] AC-11 依存:T4 — 変更履歴に「エージェント（申告: …）」を表示
-- [ ] T7 [service] AC-12 依存:T3 — `docs/external-api.md`・`docs/deployment.md`・codekb の更新
+- [x] T1 [service] AC-6,AC-7,AC-8 依存:なし — 共有契約: `FORBIDDEN`・`agentNameSchema`・`activityViewSchema`の2項目（contracts.test.ts）
+- [x] T2 [service] AC-1,AC-2,AC-3 依存:T1 — `resolveOwner`の判定表と`OwnerContext.credential`（auth-agent-token.test.ts）
+- [x] T3 [service] AC-4,AC-5,AC-6,AC-7 依存:T2 — `withOwner`の権限判定・申告名検証・3handlerの`agentWritable`（api-agent-token.test.ts・route inventory）
+- [x] T4 [service] AC-8,AC-9 依存:T3 — Store methodの`actor`引数とActivityへの記録・`isSnapshot`検証
+- [x] T5 [service] AC-10 依存:T4 — `store-snapshot-compat`の`__orbitActor`と実`e8d4b57` Storeでの往復確認
+- [x] T6 [ui] AC-11 依存:T4 — 変更履歴に「エージェント（申告: …）」を表示
+- [x] T7 [service] AC-12 依存:T3 — `docs/external-api.md`・`docs/deployment.md`・codekb の更新
 
 ## デプロイ後のyuki作業
 

@@ -10,6 +10,7 @@ it("[デシジョンテーブル] LANのURL/Hostと同一Origin Mutationだけ�
     userId: "local-owner",
     email: "local-owner@orbit.local",
     accessAuthenticated: false,
+    credential: "owner" as const,
   }));
   const persist = vi.fn(async () => {});
   const openStoreSession = vi.fn(async () => ({
@@ -77,6 +78,7 @@ it("[同値分割] local APIのURL/HostとMutation Originを正規接続元に�
     userId: "local-owner",
     email: "local-owner@orbit.local",
     accessAuthenticated: false,
+    credential: "owner" as const,
   }));
   const persist = vi.fn(async () => {});
   const openStoreSession = vi.fn(async () => ({
@@ -233,9 +235,12 @@ it("[同値分割] 別OwnerのRunを実API handlerへ送ると404でRun/lock/rec
   const run = store.startRun("owner-a", { kind: "maintenance", idempotencyKey: "owner-a-run" });
   const before = store.toSnapshot();
   const persist = vi.fn(async () => {});
-  const ownerSpy = vi
-    .spyOn(auth, "resolveOwner")
-    .mockResolvedValue({ userId: "owner-b", email: "b@orbit.local", accessAuthenticated: true });
+  const ownerSpy = vi.spyOn(auth, "resolveOwner").mockResolvedValue({
+    userId: "owner-b",
+    email: "b@orbit.local",
+    accessAuthenticated: true,
+    credential: "owner" as const,
+  });
   // Both owners deliberately share this fixture so the handler must enforce ownership itself.
   const sessionSpy = vi
     .spyOn(sessions, "openStoreSession")

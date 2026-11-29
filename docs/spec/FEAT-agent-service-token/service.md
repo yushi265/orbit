@@ -15,6 +15,7 @@
 - **AC-9**: 全権トークン・ブラウザ操作のActivityは`actorCredential` / `claimedAgent`を持たない。`X-Orbit-Agent`ヘッダーを付けて送っても無視する。
 - **AC-10**: D1へ保存するSnapshotでは`actorCredential` / `claimedAgent`をActivityの`after.__orbitActor`へ移し、読み込み時に元へ戻す。この形式のSnapshotを、この機能を入れる前の版（`e8d4b57`）のStoreが読み込め、そのIssue詳細が`200`を返し、旧版で編集して保存した後に新版へ戻しても申告名が残る。壊れた・未知versionの`__orbitActor`はSession読込を拒否し、D1を上書きしない。
 - **AC-12**: `docs/external-api.md`にエージェント用トークンの節（ヘッダー、できること・できないことの表、403/400の例、初期設定と無効化の手順）を足し、`docs/deployment.md`のSecret一覧に`ACCESS_AGENT_SERVICE_TOKEN_CLIENT_ID`（任意）を追記する。`docs/ai-dlc/codekb/shared.md`の外部botの項を更新する。
+- **AC-13**: `scripts/orbit-api.mjs`は、環境変数`ORBIT_AGENT_NAME`が空でなければ更新系（GET・HEAD以外）に`X-Orbit-Agent: <ORBIT_AGENT_NAME>`を付ける。GET・HEADには付けず、未設定・空文字なら今と同じヘッダーのまま。`orbit-api`スキルに`ORBIT_AGENT_NAME`と、エージェント用トークンでは403になる操作があることを書く。
 
 ## このレイヤーが公開する契約（外部インターフェース）
 
@@ -179,6 +180,7 @@ encode（D1へ書く直前）: `actorCredential`を持つActivityごとに、2�
 - 既存テスト: `OwnerContext.credential`が必須になるので、`resolveOwner`の戻り値を`toEqual`で固定している期待値（`auth-service-token.test.ts`・`auth-owner-boundary.test.ts`）と、`resolveOwner`を差し替えるOwner fixture（`store-session.test.ts`ほか）に`credential: "owner"`を足す。判定・期待値はほかに変えない。`ERROR_STATUS_BY_CODE`を丸ごと固定している`src/shared/contracts.test.ts`には`FORBIDDEN: 403`を足す。
 - テスト: `src/server/auth-agent-token.test.ts`（新規）、`src/server/api-agent-token.test.ts`（新規）、`src/server/store-snapshot-compat.test.ts`（追記）、`src/shared/contracts/contracts.test.ts`（追記）。
 - 文書: `docs/external-api.md`、`docs/deployment.md`、`docs/ai-dlc/codekb/shared.md`、`docs/architecture.md`（認証の節があれば1行）。
+- CLI・スキル（AC-13）: `scripts/orbit-api.mjs`の`buildRequest`で、更新系のときだけ`env.ORBIT_AGENT_NAME`を`X-Orbit-Agent`に入れる（形式の検証はserviceの400に任せ、CLIでは二重に持たない）。`.claude/skills/orbit-api/SKILL.md`の前提表に`ORBIT_AGENT_NAME`を足し、403の操作は全権トークンへ切り替えずユーザーに頼むと書く。
 
 ### docs/external-api.md に足す節（AC-12）
 
@@ -270,6 +272,10 @@ encode（D1へ書く直前）: `actorCredential`を持つActivityごとに、2�
 - [代表値] encode済みSnapshotのActivityは、旧版のキー集合（`id` / `userId` / `entityType` / `entityId` / `action` / `actorType` / `mutationKey` / `before` / `after` / `createdAt`）以外のキーを持たず、`after`のキーは旧版の秘密語フィルタ（`mutationkey` / `locktoken` / `admissiontoken` / `cookie` / `email`）に掛からない（AC-10。旧版の`activityViewSchema`が通す条件をリポジトリ内で固定する）
 - [代表値] 実旧Store検証（コミットしない独立harness。[FIX-rollback-compatibility](../FIX-rollback-compatibility/service.md)と同じ方式）: `git worktree`で`e8d4b57`を展開し、新版でencodeしたSnapshotを旧`OrbitStore.fromSnapshot`→`getIssueDetail`→`issueDetailResponseSchema.parse`が成功する。旧Storeで同じIssueを`updateIssue`して`toSnapshot`→新版でdecode→申告名つきActivityが残り、旧版で増えたActivityには2項目がない。結果はPR本文とretroに証跡として残す（AC-10）
 - [代表値] 公開APIに`__orbitActor`が出ない（D1 Session経由の`GET /api/v1/issues/:id`）（AC-10）
+
+### scripts/orbit-api.test.mjs（追記・単体）
+
+- [同値分割] `ORBIT_AGENT_NAME=hermes`の`POST` → `X-Orbit-Agent: hermes` / 同じ設定の`GET` → ヘッダーなし / 空文字・未設定の`PATCH` → ヘッダーなし（AC-13）
 
 ### contracts.test.ts（追記・単体）
 

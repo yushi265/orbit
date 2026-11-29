@@ -15,7 +15,7 @@
   - 全権トークン（`ACCESS_SERVICE_TOKEN_CLIENT_ID`）とブラウザログインの挙動変更。Activityの表示も含めて今のまま。
   - エージェントごとのService Token（1本を共有する。yukiの決定）。申告名の検証（できない前提）。
   - エージェント用トークン向けの新しいendpoint。既存の`/api/v1`だけを使う。
-  - agent-hub（mini上のMCP）の実装と、`scripts/orbit-api.mjs`・`orbit-api`スキルの申告名対応（「判断根拠 / 未決事項」Q3）。
+  - agent-hub（mini上のMCP）の実装。
   - Outbox・通知・日次ダイジェストメールへの申告名の反映。
   - D1の正規化テーブル`activity_events`の変更（本番コードから参照されていない）。
   - 403の記録・監視・レート制限。
@@ -39,6 +39,7 @@
 - [ ] **AC-10**: D1へ保存するSnapshotでは`actorCredential` / `claimedAgent`をActivityの`after.__orbitActor`へ移し、読み込み時に元へ戻す。この形式のSnapshotを、この機能を入れる前の版（`e8d4b57`）のStoreが読み込め、そのIssue詳細が`200`を返し、旧版で編集して保存した後に新版へ戻しても申告名が残る。壊れた・未知versionの`__orbitActor`はSession読込を拒否し、D1を上書きしない。
 - [ ] **AC-11**: Issue詳細の変更履歴で、`actorCredential: "agent_token"`のActivityは操作名の下に「エージェント（申告: <claimedAgent>）」を表示する。それ以外のActivityの表示は今と同じ。
 - [ ] **AC-12**: `docs/external-api.md`にエージェント用トークンの節（ヘッダー、できること・できないことの表、403/400の例、初期設定と無効化の手順）を足し、`docs/deployment.md`のSecret一覧に`ACCESS_AGENT_SERVICE_TOKEN_CLIENT_ID`（任意）を追記する。`docs/ai-dlc/codekb/shared.md`の外部botの項を更新する。
+- [ ] **AC-13**: `scripts/orbit-api.mjs`は、環境変数`ORBIT_AGENT_NAME`が空でなければ更新系（GET・HEAD以外）に`X-Orbit-Agent: <ORBIT_AGENT_NAME>`を付ける。GET・HEADには付けず、未設定・空文字なら今と同じヘッダーのまま。`orbit-api`スキルに`ORBIT_AGENT_NAME`と、エージェント用トークンでは403になる操作があることを書く。
 
 ## アーキテクチャ / レイヤー間フロー
 
@@ -94,6 +95,7 @@ GET /api/v1/issues/:id ← decodeStoreSnapshot（after.__orbitActor を元へ）
 | AC-10 | `store-snapshot-compat`の`__orbitActor` encode/decode・旧版キー集合の固定 | `store-snapshot-compat.test.ts`（D1 Session経由）＋実`e8d4b57` Storeでの読込・編集往復（コミットしない独立harness・証跡はPR本文） |
 | AC-11 | `activityActorLabel` | `OrbitApp`のIssue詳細表示（既存UIテストの流儀） |
 | AC-12 | — | —（文書） |
+| AC-13 | `scripts/orbit-api.test.mjs`（同値分割: 設定あり更新系 / 設定ありGET / 空文字 / 未設定） | — |
 
 ケース詳細は[service.md](./service.md)・[ui.md](./ui.md)の「テストケース」節。
 
@@ -141,4 +143,4 @@ GET /api/v1/issues/:id ← decodeStoreSnapshot（after.__orbitActor を元へ）
 
 - **Q1（作成時のProject指定）**: 許す。`POST /api/v1/issues`は既存の契約どおり`projectId` / `cycleId` / `parentId`を指定でき、指定しなければInbox。ドキュメントでは「指定しなければInbox」と案内する。
 - **Q2（申告名がないときは拒否）**: 申告名が欠けている・形式が違う更新系は`400 VALIDATION_ERROR`で拒否する。形式は小文字英数字・`-`・`_`の1〜32文字。
-- **Q3（スクリプト対応の時期）**: `scripts/orbit-api.mjs`と`orbit-api`スキルの`X-Orbit-Agent`対応はこのPRに入れない。
+- **Q3（スクリプト対応の時期）**: `scripts/orbit-api.mjs`と`orbit-api`スキルの`X-Orbit-Agent`対応はこのPRに入れる（別コミット）。環境変数`ORBIT_AGENT_NAME`から付ける（AC-13）。最初の回答は「入れない」だったが、yukiが訂正した。

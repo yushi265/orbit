@@ -19,7 +19,7 @@
 ## ゲート承認状態
 
 - [x] Gate 1 要件＋Stage 宣言 承認（2026-11-29 yuki）
-- [x] Gate 2 spec 承認（2026-11-29 yuki。Q1: 作成時のProject指定は許す / Q2: 申告名なし・形式違反は400 / Q3: スクリプト・スキル対応はこのPRに入れない）
+- [x] Gate 2 spec 承認（2026-11-29 yuki。Q1: 作成時のProject指定は許す / Q2: 申告名なし・形式違反は400 / Q3: スクリプト・スキル対応は当初「入れない」→ 同日に訂正して「この PR に別コミットで入れる」）
 - [x] codekb 差分追記済み（`docs/ai-dlc/codekb/shared.md`の外部botの項）
 - [ ] Gate 3 コミット対象 承認
 
@@ -42,6 +42,7 @@
 - [x] T5 [service] AC-10 依存:T4 — `store-snapshot-compat`の`__orbitActor`と実`e8d4b57` Storeでの往復確認
 - [x] T6 [ui] AC-11 依存:T4 — 変更履歴に「エージェント（申告: …）」を表示
 - [x] T7 [service] AC-12 依存:T3 — `docs/external-api.md`・`docs/deployment.md`・codekb の更新
+- [x] T8 [service] AC-13 依存:T3 — `scripts/orbit-api.mjs`の`ORBIT_AGENT_NAME`→`X-Orbit-Agent`と`orbit-api`スキル（別コミット。yukiのQ3訂正による追加）
 
 ## デプロイ後のyuki作業
 

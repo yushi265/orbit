@@ -45,6 +45,8 @@ OWNER_USER_ID=... OWNER_EMAIL=... pnpm run db:bootstrap:production
 
 外部bot（Service Token）からAPIを使う場合は、任意のSecret `ACCESS_SERVICE_TOKEN_CLIENT_ID` も登録します。手順は[外部botからのAPI利用](./external-api.md)を参照してください。未登録の間、Service Token経由のリクエストは401になります。
 
+権限を絞ったエージェント用トークンを使う場合は、任意のSecret `ACCESS_AGENT_SERVICE_TOKEN_CLIENT_ID` を登録します（全権トークンのClient IDと別の値。同じ値だとService Token経由が全部401になります）。手順は[エージェント用トークン](./external-api.md#エージェント用トークン)を参照してください。未登録の間、エージェント用トークンのリクエストは401になります。
+
 表示名も指定する場合は`ORBIT_OWNER_NAME`を追加します。値はshell履歴やリポジトリへ保存しないでください。
 
 Cloudflare AccessはOriginへ`Cf-Access-Jwt-Assertion`を渡します。Worker側でもJWTの署名・issuer・audienceを検証する必要があります。[Validate JWTs](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/)

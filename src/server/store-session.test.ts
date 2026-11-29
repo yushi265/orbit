@@ -187,6 +187,7 @@ describe("store session", () => {
       userId: "owner-1",
       email: "owner@example.com",
       accessAuthenticated: true,
+      credential: "owner" as const,
     };
 
     const response = await withOwner(
@@ -281,6 +282,7 @@ describe("store session", () => {
         userId: "owner-1",
         email: "owner@example.com",
         accessAuthenticated: true,
+        credential: "owner" as const,
       };
       const request = new Request("https://orbit.example/api/v1/issues", {
         method: "POST",
@@ -391,6 +393,7 @@ describe("store session", () => {
         userId: "owner-1",
         email: "owner@example.com",
         accessAuthenticated: true,
+        credential: "owner" as const,
       };
       const request = new Request("https://orbit.example/api/v1/issues", {
         method: "POST",
@@ -439,6 +442,7 @@ describe("store session", () => {
         userId: "owner-1",
         email: "owner@example.com",
         accessAuthenticated: true,
+        credential: "owner" as const,
       };
       const open = (userId: string, email: string) => openStoreSession(userId, email, environment);
       const getRequest = (method: string) =>
@@ -510,6 +514,7 @@ describe("store session", () => {
         userId: "owner-lease",
         email: "lease@example.com",
         accessAuthenticated: true,
+        credential: "owner" as const,
       };
 
       const response = await withOwner(
@@ -623,6 +628,7 @@ it("[同値分割] localのDB欠落・不正JSON・不正Snapshot・書込例外
             userId: "local-owner",
             email: "local-owner@orbit.local",
             accessAuthenticated: false,
+            credential: "owner" as const,
           }),
         },
       );

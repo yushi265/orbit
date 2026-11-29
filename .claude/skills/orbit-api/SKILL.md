@@ -16,13 +16,15 @@ description: 本番orbitのタスク（Issue）を外部bot用Service Token経�
 | `ORBIT_URL` | `https://orbit.okogelab.com`（従来の `https://orbit.ae265-1108.workers.dev` も当面使える） |
 | `ORBIT_CF_CLIENT_ID` | Service Token `orbit-grok-bot` の Client ID |
 | `ORBIT_CF_CLIENT_SECRET` | 同 Client Secret（Ownerのパスワードマネージャーにある） |
+| `ORBIT_AGENT_NAME`（任意） | エージェント用トークンを使うときの申告名（小文字英数字・`-`・`_`の1〜32文字。例: `claude-code`） |
 
 ```bash
 node scripts/orbit-api.mjs <METHOD> <PATH> [JSON]
 ```
 
-- GET以外は`X-Requested-With`と`Idempotency-Key`を自動で付け、JSONに`idempotencyKey`が無ければ補う。
+- GET以外は`X-Requested-With`と`Idempotency-Key`を自動で付け、JSONに`idempotencyKey`が無ければ補う。`ORBIT_AGENT_NAME`があれば`X-Orbit-Agent`も付ける（GETには付けない）。
 - 3xxはAccessで弾かれた状態（Service TokenかService Auth policyの問題）。401はWorker側のClient ID不一致。
+- エージェント用トークン（[`docs/external-api.md`の「エージェント用トークン」](../../../docs/external-api.md#エージェント用トークン)）では、読む・追加・1件の更新/完了・メモだけができる。ほかの更新系は`403 FORBIDDEN`、`ORBIT_AGENT_NAME`が無い・形式違反の更新は`400`。403になった操作は、全権トークンに切り替えず、ユーザーに画面での操作を頼む。
 
 ## 手順
 

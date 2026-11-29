@@ -75,7 +75,12 @@ class SnapshotD1 {
 function databaseBoundary(database: SnapshotD1, userId = "owner") {
   const db = database as unknown as D1Database;
   const environment = { APP_ENV: "production", DB: db };
-  const owner = { userId, email: `${userId}@example.com`, accessAuthenticated: true };
+  const owner = {
+    userId,
+    email: `${userId}@example.com`,
+    accessAuthenticated: true,
+    credential: "owner" as const,
+  };
   const request = (
     path: string,
     handler: (context: HandlerContext) => Promise<Response>,

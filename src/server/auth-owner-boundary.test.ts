@@ -162,6 +162,7 @@ describe("local owner lookup boundary", () => {
         userId: "local-owner",
         email: "local-owner@orbit.local",
         accessAuthenticated: false,
+        credential: "owner",
       });
       expect(prepare).toHaveBeenCalled();
       expect(database.boundValues).toEqual([["local-owner"]]);

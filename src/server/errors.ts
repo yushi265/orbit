@@ -8,6 +8,7 @@ export type ErrorCode =
   | "OPERATION_IN_PROGRESS"
   | "RUN_REQUIRES_RESUME"
   | "BACKGROUND_RUN_REJECTED"
+  | "FORBIDDEN"
   | "INTERNAL_ERROR";
 
 export class ServiceError extends Error {
@@ -51,4 +52,8 @@ export function conflict(
 
 export function locked(message = "バックグラウンド処理中のため変更できません。"): ServiceError {
   return new ServiceError(423, "OPERATION_IN_PROGRESS", message);
+}
+
+export function forbidden(message: string): ServiceError {
+  return new ServiceError(403, "FORBIDDEN", message);
 }

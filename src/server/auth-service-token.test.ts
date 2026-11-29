@@ -81,6 +81,7 @@ describe("service token owner authentication", () => {
       userId: "owner-1",
       email: "owner@example.com",
       accessAuthenticated: true,
+      credential: "owner",
     });
     expect(database.boundValues).toEqual([["owner-1"]]);
   });
@@ -165,6 +166,7 @@ describe("service token owner authentication", () => {
       userId: "owner-1",
       email: "owner@example.com",
       accessAuthenticated: true,
+      credential: "owner",
     });
   });
 

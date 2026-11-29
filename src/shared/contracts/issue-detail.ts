@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { agentNameSchema } from "./agent";
 import { mutationMetaSchema } from "./issues";
 import { boundedUnicodeString } from "./text";
 import { childProgressSchema, issueSummarySchema } from "./issue-core";
@@ -31,17 +32,28 @@ const publicActivityChangeSchema = z
         context.addIssue({ code: "custom", message: "private activity fields are not public" });
     }
   });
-export const activityViewSchema = z.strictObject({
-  id: z.string().min(1),
-  userId: z.string().min(1),
-  entityType: z.string().min(1),
-  entityId: z.string().min(1),
-  action: z.string().min(1),
-  actorType: z.string().min(1),
-  before: publicActivityChangeSchema.nullable(),
-  after: publicActivityChangeSchema.nullable(),
-  createdAt: z.number().int().nonnegative(),
-});
+export const activityViewSchema = z
+  .strictObject({
+    id: z.string().min(1),
+    userId: z.string().min(1),
+    entityType: z.string().min(1),
+    entityId: z.string().min(1),
+    action: z.string().min(1),
+    actorType: z.string().min(1),
+    actorCredential: z.literal("agent_token").optional(),
+    claimedAgent: agentNameSchema.optional(),
+    before: publicActivityChangeSchema.nullable(),
+    after: publicActivityChangeSchema.nullable(),
+    createdAt: z.number().int().nonnegative(),
+  })
+  .superRefine((value, context) => {
+    if ((value.actorCredential === undefined) !== (value.claimedAgent === undefined))
+      context.addIssue({
+        code: "custom",
+        path: ["claimedAgent"],
+        message: "actorCredential and claimedAgent must be present together",
+      });
+  });
 const publicIssueSchema = z.strictObject({
   id: z.string(),
   userId: z.string(),

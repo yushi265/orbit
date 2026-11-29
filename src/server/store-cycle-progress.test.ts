@@ -215,6 +215,7 @@ describe("withOwner", () => {
           userId: "owner",
           email: "owner@example.com",
           accessAuthenticated: true,
+          credential: "owner",
         }),
         openStoreSession: async () => ({ store, persist, needsInitialPersist: false }),
       },

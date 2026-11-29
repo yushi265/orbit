@@ -155,20 +155,25 @@ export async function listIssues(request: Request): Promise<Response> {
 }
 
 export async function createIssue(request: Request): Promise<Response> {
-  return withOwner(request, async ({ owner, requestId }) => {
-    const body = await parseBody(request);
-    const rawInput = {
-      ...body,
-      idempotencyKey: body.idempotencyKey,
-    };
-    const parsed = parseContract(createIssueInputSchema, rawInput);
-    const input = {
-      ...parsed,
-      description: textFromDocument(parsed.descriptionJson),
-    } as unknown as CreateIssueInput;
-    const issue = owner.store.createIssue(owner.userId, input);
-    return json({ issue }, 201, requestId);
-  });
+  return withOwner(
+    request,
+    async ({ owner, actor, requestId }) => {
+      const body = await parseBody(request);
+      const rawInput = {
+        ...body,
+        idempotencyKey: body.idempotencyKey,
+      };
+      const parsed = parseContract(createIssueInputSchema, rawInput);
+      const input = {
+        ...parsed,
+        description: textFromDocument(parsed.descriptionJson),
+      } as unknown as CreateIssueInput;
+      const issue = owner.store.createIssue(owner.userId, input, false, actor);
+      return json({ issue }, 201, requestId);
+    },
+    {},
+    { agentWritable: true },
+  );
 }
 
 export async function getIssue(request: Request, issueId: string): Promise<Response> {
@@ -179,14 +184,22 @@ export async function getIssue(request: Request, issueId: string): Promise<Respo
 }
 
 export async function createIssueNote(request: Request, issueId: string): Promise<Response> {
-  return withOwner(request, async ({ owner, requestId }) => {
-    const input = parseContract(noteMutationSchema, await parseBody(request)) as NoteMutationInput;
-    return json(
-      { note: owner.store.createIssueNote(owner.userId, issueId, input) },
-      201,
-      requestId,
-    );
-  });
+  return withOwner(
+    request,
+    async ({ owner, actor, requestId }) => {
+      const input = parseContract(
+        noteMutationSchema,
+        await parseBody(request),
+      ) as NoteMutationInput;
+      return json(
+        { note: owner.store.createIssueNote(owner.userId, issueId, input, actor) },
+        201,
+        requestId,
+      );
+    },
+    {},
+    { agentWritable: true },
+  );
 }
 
 export async function updateIssueNote(
@@ -243,28 +256,33 @@ export async function deleteIssueRelation(
 }
 
 export async function updateIssue(request: Request, issueId: string): Promise<Response> {
-  return withOwner(request, async ({ owner, requestId }) => {
-    const body = await parseBody(request);
-    const rawInput = {
-      id: issueId,
-      version: Number(body.version),
-      patch: body.patch ?? {},
-      idempotencyKey: body.idempotencyKey,
-    };
-    const parsed = parseContract(updateIssueInputSchema, rawInput);
-    const { descriptionJson, ...patchWithoutDocument } = parsed.patch;
-    const input = {
-      ...parsed,
-      patch: {
-        ...patchWithoutDocument,
-        ...(descriptionJson !== undefined
-          ? { description: textFromDocument(descriptionJson) }
-          : {}),
-      },
-    } as unknown as UpdateIssueInput;
-    const issue = owner.store.updateIssue(owner.userId, input);
-    return json({ issue }, 200, requestId);
-  });
+  return withOwner(
+    request,
+    async ({ owner, actor, requestId }) => {
+      const body = await parseBody(request);
+      const rawInput = {
+        id: issueId,
+        version: Number(body.version),
+        patch: body.patch ?? {},
+        idempotencyKey: body.idempotencyKey,
+      };
+      const parsed = parseContract(updateIssueInputSchema, rawInput);
+      const { descriptionJson, ...patchWithoutDocument } = parsed.patch;
+      const input = {
+        ...parsed,
+        patch: {
+          ...patchWithoutDocument,
+          ...(descriptionJson !== undefined
+            ? { description: textFromDocument(descriptionJson) }
+            : {}),
+        },
+      } as unknown as UpdateIssueInput;
+      const issue = owner.store.updateIssue(owner.userId, input, undefined, actor);
+      return json({ issue }, 200, requestId);
+    },
+    {},
+    { agentWritable: true },
+  );
 }
 
 export async function reorderIssue(request: Request): Promise<Response> {

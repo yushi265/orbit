@@ -2,6 +2,7 @@
 // 外部bot用Service Tokenで本番orbitの/api/v1を呼ぶ小さなCLI。
 // 使い方: node scripts/orbit-api.mjs <METHOD> <PATH> [JSON]
 // 必須の環境変数: ORBIT_URL / ORBIT_CF_CLIENT_ID / ORBIT_CF_CLIENT_SECRET
+// 任意の環境変数: ORBIT_AGENT_NAME（エージェント用トークンでの更新時にX-Orbit-Agentで送る申告名）
 // 秘密値はargvに載せず環境変数から読み、出力にも含めない。
 import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
@@ -28,6 +29,7 @@ export function buildRequest(methodArg, path, rawBody, env, newKey = randomUUID)
     const key = newKey();
     headers["X-Requested-With"] = "XMLHttpRequest";
     headers["Idempotency-Key"] = key;
+    if (env.ORBIT_AGENT_NAME) headers["X-Orbit-Agent"] = env.ORBIT_AGENT_NAME;
     if (rawBody !== undefined && rawBody !== "") {
       let parsed;
       try {

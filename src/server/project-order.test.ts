@@ -304,6 +304,7 @@ describe("D1 Session と position", () => {
           userId: OWNER,
           email: "o@example.com",
           accessAuthenticated: true,
+          credential: "owner",
         }),
         openStoreSession: (userId, email) => openStoreSession(userId, email, environment),
       },

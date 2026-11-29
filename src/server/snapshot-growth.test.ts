@@ -133,6 +133,7 @@ describe("D1 Session の Receipt 自動削除", () => {
       userId: OWNER,
       email: "owner@example.com",
       accessAuthenticated: true,
+      credential: "owner" as const,
     });
     const open = (userId: string, email: string) => openStoreSession(userId, email, environment);
     const before = await readStoreSnapshot(database, OWNER);

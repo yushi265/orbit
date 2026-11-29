@@ -78,6 +78,7 @@ describe("ErrorEnvelope 契約", () => {
       OPERATION_IN_PROGRESS: 423,
       RUN_REQUIRES_RESUME: 409,
       BACKGROUND_RUN_REJECTED: 409,
+      FORBIDDEN: 403,
       INTERNAL_ERROR: 500,
     } as const;
 

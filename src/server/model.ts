@@ -234,6 +234,8 @@ export interface ActivityEvent {
   entityId: string;
   action: string;
   actorType: "user" | "system:manual-run" | "system:automation";
+  actorCredential?: "agent_token";
+  claimedAgent?: string;
   mutationKey: string;
   before: Record<string, unknown> | null;
   after: Record<string, unknown> | null;
@@ -241,6 +243,12 @@ export interface ActivityEvent {
 }
 
 export type ActivityView = Omit<ActivityEvent, "mutationKey">;
+
+export type RequestActor =
+  | { credential: "owner" }
+  | { credential: "agent_token"; claimedAgent: string };
+
+export const OWNER_ACTOR: RequestActor = { credential: "owner" };
 
 export interface OutboxEvent {
   id: string;

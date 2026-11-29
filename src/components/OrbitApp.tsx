@@ -186,6 +186,16 @@ type IssueDescriptionDraft = { description: string; title: string };
 export function activityTitle(event: { action: string; actorType: string }): string {
   return event.actorType === "system:automation" ? "Automation" : event.action;
 }
+
+export function activityActorLabel(event: {
+  actorType: string;
+  actorCredential?: string;
+  claimedAgent?: string;
+}): string | null {
+  if (event.actorCredential !== "agent_token" || typeof event.claimedAgent !== "string")
+    return null;
+  return `エージェント（申告: ${event.claimedAgent}）`;
+}
 type SearchFilters = {
   statusId: string;
   priority: Issue["priority"] | "all";
@@ -8090,15 +8100,19 @@ export function IssueDetailPanel({
                 <span className="eyebrow">ACTIVITY</span>
                 <h3>変更履歴</h3>
                 <div className="activity-list">
-                  {detail?.activity.map((event) => (
-                    <div className="activity-item" key={event.id}>
-                      <span className="activity-dot" />
-                      <div>
-                        <strong>{activityTitle(event)}</strong>
-                        <span>{formatDate(event.createdAt)}</span>
+                  {detail?.activity.map((event) => {
+                    const actorLabel = activityActorLabel(event);
+                    return (
+                      <div className="activity-item" key={event.id}>
+                        <span className="activity-dot" />
+                        <div>
+                          <strong>{activityTitle(event)}</strong>
+                          {actorLabel && <span className="activity-actor">{actorLabel}</span>}
+                          <span>{formatDate(event.createdAt)}</span>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                   {detail?.activity.length === 0 && (
                     <p className="detail-empty">Activityはありません。</p>
                   )}

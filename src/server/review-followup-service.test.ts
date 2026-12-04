@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { runSummarySchema } from "../shared/contracts";
-import { defaultProjectIssueDisplaySettings } from "../shared/contracts/project-display";
 import { OrbitStore } from "./store";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -136,35 +135,6 @@ describe("Review follow-up service contracts", () => {
     const background = store.bootstrap("owner").background;
     expect(background.run).toMatchObject({ run_id: paused.run_id, status: "paused" });
     expect(background.lastRun).toMatchObject({ run_id: succeeded.run_id, status: "succeeded" });
-  });
-
-  it.each([
-    "updated_asc",
-    "created_asc",
-    "title_desc",
-    "status_desc",
-    "priority_asc",
-    "due_desc",
-  ] as const)("[レイヤー内結合] ProjectのSort %sとnext7をSnapshot保存・復元する", (order) => {
-    const now = Date.UTC(2026, 9, 2);
-    const store = new OrbitStore(() => now);
-    store.ensureOwner("owner", "owner@example.com");
-    const project = store.createProject("owner", {
-      idempotencyKey: "project-for-sort",
-      name: "Sort preferences",
-    });
-    const settings = {
-      ...defaultProjectIssueDisplaySettings(),
-      order,
-      dueFilter: "next7" as const,
-    };
-    store.updateProjectDisplayPreferences("owner", project.id, {
-      idempotencyKey: `sort-${order}`,
-      displayPreferences: settings,
-    });
-
-    const restored = OrbitStore.fromSnapshot(store.toSnapshot(), () => now, "owner");
-    expect(restored.getProjectDisplayPreferences("owner", project.id).settings).toEqual(settings);
   });
 
   it.each(["pending", "running", "paused", "succeeded", "failed", "rejected"] as const)(

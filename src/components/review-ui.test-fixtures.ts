@@ -96,7 +96,6 @@ export function reviewBootstrap(issues = [reviewIssue()]): BootstrapViewModel {
         position: 0,
       },
     ],
-    projectDisplayPreferences: [],
     cycles: [],
     cycleHistory: [],
     cycleProgress: [],

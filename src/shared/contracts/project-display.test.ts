@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { issueSearchQuerySchema } from "./issue-core";
 import {
   defaultProjectIssueDisplaySettings,
-  projectDisplayPreferencesMutationSchema,
   projectIssueDisplaySettingsSchema,
 } from "./project-display";
 
@@ -82,26 +81,5 @@ describe("Project issue display contract", () => {
       projectIssueDisplaySettingsSchema.safeParse({ ...settings, filterText: "あ".repeat(256) })
         .success,
     ).toBe(false);
-  });
-
-  it("[契約] Mutationは未知キーとdisplayPreferences欠落を拒否する", () => {
-    expect(
-      projectDisplayPreferencesMutationSchema.safeParse({
-        idempotencyKey: "display-1",
-        displayPreferences: settings,
-        unknown: true,
-      }).success,
-    ).toBe(false);
-    expect(
-      projectDisplayPreferencesMutationSchema.safeParse({ idempotencyKey: "display-2" }).success,
-    ).toBe(false);
-    for (const displayPreferences of [null, [], 1, "settings"]) {
-      expect(
-        projectDisplayPreferencesMutationSchema.safeParse({
-          idempotencyKey: "display-invalid-value",
-          displayPreferences,
-        }).success,
-      ).toBe(false);
-    }
   });
 });

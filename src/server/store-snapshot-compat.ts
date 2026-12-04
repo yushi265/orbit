@@ -1,4 +1,3 @@
-import { projectIssueDisplaySettingsSchema } from "../shared/contracts/project-display";
 import { issueSearchQuerySchema } from "../shared/contracts/issue-core";
 import { issueQuerySchema } from "../shared/contracts/issues";
 import { canonicalJson } from "../shared/canonical-json";
@@ -7,27 +6,12 @@ import type { OrbitStoreSnapshot } from "./store";
 
 const META = "__orbitRollback";
 type RecordValue = Record<string, unknown>;
-const legacyOrder: Record<string, string> = {
-  updated_asc: "updated_desc",
-  created_asc: "created_desc",
-  title_desc: "title_asc",
-  status_desc: "status_asc",
-  priority_asc: "priority_desc",
-  due_desc: "due_asc",
-};
 function record(value: unknown): value is RecordValue {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
-function projectSettings(value: unknown): unknown {
-  if (!record(value)) return value;
-  return {
-    ...value,
-    order:
-      typeof value.order === "string" ? (legacyOrder[value.order] ?? value.order) : value.order,
-    dueFilter: value.dueFilter === "next7" ? "upcoming" : value.dueFilter,
-  };
-}
-type RecordKind = "projectDisplayPreferences" | "recentSearches" | "views";
+type RecordKind = "recentSearches" | "views";
+// Projectの表示設定はサーバー保存を廃止した。旧Snapshotの配列と専用Receiptは読込時に捨てる。
+const LEGACY_PROJECT_DISPLAY_OPERATION = "project.displayPreferences.update";
 type Kind = RecordKind | "receipts";
 function equal(left: unknown, right: unknown): boolean {
   return canonicalJson(left) === canonicalJson(right);
@@ -59,11 +43,6 @@ function receiptKeys(kind: RecordKind, item: RecordValue, receipts: unknown[]): 
         return false;
       const response = record(receipt.response) ? receipt.response : null;
       const request = payload(receipt);
-      if (kind === "projectDisplayPreferences")
-        return (
-          receipt.operation === "project.displayPreferences.update" &&
-          (request?.projectId === item.projectId || response?.id === item.id)
-        );
       if (kind === "recentSearches")
         return receipt.operation === "recent.search" && response?.id === item.id;
       return (
@@ -96,17 +75,11 @@ function timestamp(value: unknown): boolean {
   return typeof value === "number" && Number.isSafeInteger(value);
 }
 function validValue(kind: RecordKind, value: unknown): boolean {
-  if (kind === "projectDisplayPreferences")
-    return projectIssueDisplaySettingsSchema.safeParse(value).success;
   if (kind === "recentSearches") return issueSearchQuerySchema.safeParse(value).success;
   return issueQuerySchema.safeParse(value).success;
 }
 function validAnchor(kind: RecordKind, anchor: RecordValue): boolean {
   if (!string(anchor.id) || !string(anchor.userId) || Object.hasOwn(anchor, META)) return false;
-  if (kind === "projectDisplayPreferences")
-    return (
-      string(anchor.projectId) && timestamp(anchor.updatedAt) && validValue(kind, anchor.settings)
-    );
   if (kind === "recentSearches")
     return timestamp(anchor.searchedAt) && validValue(kind, anchor.query);
   return (
@@ -119,7 +92,6 @@ function validAnchor(kind: RecordKind, anchor: RecordValue): boolean {
   );
 }
 function receiptKind(operation: unknown): RecordKind | null {
-  if (operation === "project.displayPreferences.update") return "projectDisplayPreferences";
   if (operation === "recent.search") return "recentSearches";
   if (operation === "view.create" || operation === "view.update") return "views";
   return null;
@@ -138,14 +110,7 @@ function receiptResponse(value: unknown, operation: unknown): unknown {
   const kind = receiptKind(operation);
   if (!kind || !record(value)) return value;
   const response = withoutMeta(value);
-  const field = kind === "projectDisplayPreferences" ? "settings" : "query";
-  return {
-    ...response,
-    [field]:
-      kind === "projectDisplayPreferences"
-        ? projectSettings(response[field])
-        : query(response[field]),
-  };
+  return { ...response, query: query(response.query) };
 }
 function validReceiptAnchor(anchor: RecordValue): boolean {
   const kind = receiptKind(anchor.operation);
@@ -204,10 +169,8 @@ function metadata(kind: Kind, item: RecordValue): Metadata {
     if (equal(value.value, projected) || !equal(projected, value.anchor.response)) invalid();
   } else {
     if (!validAnchor(kind, value.anchor) || !validValue(kind, value.value)) invalid();
-    const field = kind === "projectDisplayPreferences" ? "settings" : "query";
-    const projected =
-      kind === "projectDisplayPreferences" ? projectSettings(value.value) : query(value.value);
-    if (equal(value.value, projected) || !equal(projected, value.anchor[field])) invalid();
+    const projected = query(value.value);
+    if (equal(value.value, projected) || !equal(projected, value.anchor.query)) invalid();
   }
   return value as Metadata;
 }
@@ -250,15 +213,13 @@ function decodeActivityActor(activity: RecordValue): void {
 export function encodeStoreSnapshot(snapshot: OrbitStoreSnapshot): unknown {
   const result = structuredClone(snapshot);
   for (const activity of result.activities) encodeActivityActor(activity as unknown as RecordValue);
-  for (const kind of ["projectDisplayPreferences", "recentSearches", "views"] as const) {
+  for (const kind of ["recentSearches", "views"] as const) {
     for (const entry of result[kind]) {
       const item = entry as unknown as RecordValue;
-      const field = kind === "projectDisplayPreferences" ? "settings" : "query";
-      const value = item[field];
-      const projected =
-        kind === "projectDisplayPreferences" ? projectSettings(value) : query(value);
+      const value = item.query;
+      const projected = query(value);
       if (JSON.stringify(value) === JSON.stringify(projected)) continue;
-      item[field] = projected;
+      item.query = projected;
       item[META] = {
         version: 1,
         kind,
@@ -303,7 +264,12 @@ export function decodeStoreSnapshot(snapshot: unknown): unknown {
   const result = structuredClone(snapshot);
   if (!record(result)) return result;
   if (Object.hasOwn(result, META)) invalid();
-  for (const kind of ["projectDisplayPreferences", "recentSearches", "views"] as const) {
+  delete result.projectDisplayPreferences;
+  if (Array.isArray(result.receipts))
+    result.receipts = result.receipts.filter(
+      (item) => !(record(item) && item.operation === LEGACY_PROJECT_DISPLAY_OPERATION),
+    );
+  for (const kind of ["recentSearches", "views"] as const) {
     if (!Array.isArray(result[kind])) continue;
     for (const item of result[kind]) {
       if (!record(item) || !Object.hasOwn(item, META)) continue;
@@ -313,7 +279,7 @@ export function decodeStoreSnapshot(snapshot: unknown): unknown {
         anchorMatches(kind, item, meta.anchor) &&
         keys.every((key) => meta.receiptKeys.includes(key))
       ) {
-        item[kind === "projectDisplayPreferences" ? "settings" : "query"] =
+        item.query =
           kind === "views" && record(item.query)
             ? { ...(meta.value as RecordValue), layout: item.query.layout }
             : meta.value;

@@ -16,7 +16,6 @@ import {
   type IssueListScope,
   type IssueSearchQuery,
   type IssueSummary,
-  type ProjectIssueDisplaySettings,
 } from "../shared/contracts";
 import type { CycleHistoryViewModel, CycleProgressViewModel } from "../shared/view-models";
 
@@ -87,14 +86,6 @@ export interface Project {
   createdAt: number;
   updatedAt: number;
   position: number;
-}
-
-export interface ProjectDisplayPreference {
-  id: string;
-  userId: string;
-  projectId: string;
-  settings: ProjectIssueDisplaySettings;
-  updatedAt: number;
 }
 
 export interface Cycle {
@@ -338,7 +329,6 @@ export interface BootstrapPayload {
   issues: Issue[];
   labels: Label[];
   projects: Project[];
-  projectDisplayPreferences: ProjectDisplayPreference[];
   cycles: Cycle[];
   cycleHistory: CycleHistoryViewModel[];
   cycleProgress: CycleProgressViewModel[];

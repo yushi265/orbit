@@ -20,7 +20,7 @@
 - Cycle auto-add: `PATCH /api/v1/cycle-settings`の`autoAddToCurrentCycle`をONにすると、未所属IssueがStarted / Completedへstatus遷移したcreate / PATCH / bulk MutationでActive Cycleへ自動割当する。割当はIssue versionを1回だけ進め、`cycle.auto_assigned` / `system:automation`のActivityと`issue.cycle.auto_assigned` Outboxを一意化して記録する（参照: `src/shared/contracts/cycles.ts`、`src/server/model.ts`、`src/server/store.ts`、`src/components/OrbitApp.tsx`、`drizzle/0003_white_swordsman.sql`）。
 - Upcoming Cycleの即時開始は`POST /api/v1/cycles/:cycleId/start`へJSONの`idempotencyKey`を渡し、Storeが現在Cycleのclose・次Cycleのactive化・後続日付再計算を行う（参照: `src/server/api.ts`、`src/server/store.ts`、`src/routes/api/v1/cycles/$cycleId/start.ts`）。
 - Project workspaceはBootstrapのProject / Issueを使い、既存`PATCH /api/v1/projects/:projectId`をmetadata更新に再利用する。Saved Viewは`POST/PATCH/DELETE /api/v1/views*`でOwner scopedに管理する（参照: `src/server/api.ts`、`src/routes/api/v1/projects/`、`src/routes/api/v1/views/`）。
-- Project detailのIssue表示設定はBootstrapの`projectDisplayPreferences`へOwner scopedで投影し、既存`PATCH /api/v1/projects/:projectId`の`displayPreferences` strict branchで保存する。List / Board、検索、Status / Priority / Label / Due、並び順、完了表示をSnapshotへ保存し、別端末のBootstrap再取得で復元する（参照: `src/shared/contracts/project-display.ts`、`src/server/store.ts`、`src/server/api.ts`、`src/components/OrbitApp.tsx`）。
+- Project詳細のIssue表示設定はサーバーへ保存しない（2026-12に廃止）。旧Snapshotに残る`projectDisplayPreferences`配列と`project.displayPreferences.update` Receiptは、`decodeStoreSnapshot`と`OrbitStore.fromSnapshot`が読込時に捨て、次の保存で消える。この配列を知っている旧Workerはすべて欠落を空配列として読むため、ロールバックしても読める。`PATCH /api/v1/projects/:projectId`に`displayPreferences`を送ると400（参照: `src/server/store-snapshot-compat.ts`、`src/server/store.ts`、`src/server/project-display-removal.test.ts`）。
 - Label / Bulk workspaceはBootstrapの`labels`とIssueの`labelIds`を使い、Label CRUDを`/api/v1/labels*`、複数Issue更新を`POST /api/v1/issues/bulk`で公開する。現段階はMemory StoreのOwner / Lock / Receipt / Activity / Outbox境界を正本とする（参照: `src/server/api.ts`、`src/server/store.ts`、`src/routes/api/v1/labels/`、`src/routes/api/v1/issues/bulk.ts`）。
 - 本番APIは`withOwner`でOwner単位のD1 Snapshot Sessionを開き、成功Response後だけVersion CAS保存する。ローカルはMemory Storeを維持し、本番でD1 Bindingが無い場合はフォールバックしない（参照: `src/server/http.ts`、`src/server/store-session.ts`、`src/db/repositories/store-snapshot.ts`）。
 - Inbox / NotificationはBootstrapの`notifications`と既存`PATCH /api/v1/notifications/:notificationId`を再利用し、strict `NotificationReadMutation`で個別既読・全件既読・Issue / Project / Cycle遷移を行う。通知生成は別スコープとする（参照: `src/components/OrbitApp.tsx`、`src/server/api.ts`、`src/shared/contracts/notifications.ts`）。
@@ -135,6 +135,8 @@
 - Worker entry（FEAT-daily-digest-email）: `wrangler.jsonc` の `main` は `src/server.ts`。ここで `@tanstack/react-start/server-entry`（既定エントリ）の `fetch` を包み、Cron 用の `scheduled` を足している。`main` を既定エントリのままにすると Cloudflare のビルドは `src/server.ts` を拾わない（成果物で確認済み）。`wrangler.local.jsonc` は既定エントリのまま。Cron の処理は `openStoreSession`（開くだけで Cycle 補完が入り保存しうる）を使わず、`readStoreSnapshot` → `OrbitStore.fromSnapshot` で読むだけにする。ビルド後の `vite preview` で `/cdn-cgi/handler/scheduled` を叩くと scheduled を手元で起動できる（参照: `src/server.ts`、`src/server/daily-digest.ts`）。
 
 ## 最終更新
+
+FIX-remove-project-display-preferences / 2026-12-04
 
 FEAT-daily-digest-email / 2026-11-25
 

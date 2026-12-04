@@ -49,7 +49,7 @@ ui  →  shared ← service → data
 - `pnpm local:start`によるローカル専用運用は`APP_ENV=local` / `ORBIT_STORAGE=d1`で、固定Owner `local-owner`とローカルD1 Snapshotを使う。AccessやJWKS取得は行わない。DB / Owner欠落・破損時はMemory Storeへフォールバックしない。
 - productionは`withOwner`のRequest SessionがD1 Snapshotをロードし、成功したRequestだけをOwner単位のVersion CASで保存する。D1 Bindingが無い場合にMemory Storeへフォールバックしない。
 - `src/db/`の正規化Schema / Repositoryは段階移行の正本として残し、Snapshot表は現行`OrbitStore`の全モデルを欠落なく永続化するためのMVP bridgeとする。
-- Project詳細のIssue表示設定は、MVPではOwner scopedなSnapshot配列として保存し、Bootstrapで端末間へ同期する。正規化Repositoryへの移行時期は別途判断する。
+- Project詳細のIssue表示設定はサーバーへ保存しない。旧Snapshotに残る配列は読込時に捨てる。
 
 ## ローカル専用運用の境界
 
@@ -65,7 +65,7 @@ MVPでは単一 Worker 内のモジュールとして次を分ける。独立し
 
 - `issues`: Issue、Sub-issue、Label、Relation、Activity
 - `cycles`: Cycle設定、状態遷移、繰越、進捗
-- `projects`: Project、ステータス、進捗、Project詳細のIssue表示設定
+- `projects`: Project、ステータス、進捗
 - `views`: Filter、Group、Order、Saved View
 - `notifications`: Inboxと通知設定
 - `auth`: Cloudflare Access JWT検証と本人スコープ（人間ログインのemail照合と、登録した外部bot用Service TokenのClient ID照合。全権トークンと、読む・Issue作成・1件更新・メモだけを許すエージェント用トークンの2種類。[外部botからのAPI利用](./external-api.md)）

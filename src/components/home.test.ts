@@ -122,7 +122,6 @@ function data(issues: ReturnType<typeof issue>[]): BootstrapViewModel {
     cycleProgress: [],
     views: [],
     notifications: [],
-    projectDisplayPreferences: [],
     background: { run: null },
   };
 }

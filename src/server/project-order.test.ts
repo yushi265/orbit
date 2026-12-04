@@ -92,7 +92,7 @@ describe("Project position と一覧の順", () => {
     expect(store.listProjects(OWNER).map((p) => p.id)).toEqual(["p-a", "p-b", "p-c"]);
   });
 
-  it("[同値分割] 更新・アーカイブ・復元・表示設定の保存で順とpositionは変わらない", () => {
+  it("[同値分割] 更新・アーカイブ・復元で順とpositionは変わらない", () => {
     const { store, tick } = clocked();
     const [a, b] = makeProjects(store, tick, ["A", "B", "C"]);
     tick();
@@ -101,11 +101,6 @@ describe("Project position と一覧の順", () => {
     store.archiveProject(OWNER, a.id, "arch");
     tick();
     store.updateProject(OWNER, { id: a.id, idempotencyKey: "u2", patch: { description: "x" } });
-    tick();
-    store.updateProjectDisplayPreferences(OWNER, b.id, {
-      idempotencyKey: "pref",
-      displayPreferences: store.getProjectDisplayPreferences(OWNER, b.id).settings,
-    });
     expect(order(store)).toEqual(["A", "B2", "C"]);
     expect(positions(store)).toEqual([0, 1, 2]);
   });

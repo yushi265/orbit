@@ -126,7 +126,6 @@ function bootstrap(issues: Issue[] = [issue("1")]): BootstrapViewModel {
     issues,
     labels: [{ id: "label-1", userId: "owner", name: "重要", color: "#ff725e" }],
     projects: [project],
-    projectDisplayPreferences: [],
     cycles: [
       {
         id: "cycle-1",

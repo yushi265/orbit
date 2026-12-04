@@ -5,10 +5,6 @@ import { issueDetailResponseSchema } from "../shared/contracts/issue-detail";
 import { json, withOwner } from "./http";
 import { openStoreSession } from "./store-session";
 import { FakeD1 } from "./store-session.test-fixtures";
-import {
-  defaultProjectIssueDisplaySettings,
-  type ProjectIssueDisplayOrder,
-} from "../shared/contracts/project-display";
 import { OrbitStore, type OrbitStoreSnapshot } from "./store";
 import { decodeStoreSnapshot, encodeStoreSnapshot } from "./store-snapshot-compat";
 
@@ -29,42 +25,6 @@ function fixture() {
   return { store, project };
 }
 
-describe("D1 Snapshot rollback compatibility", () => {
-  it("[同値分割] new reverse sort is persisted as a legacy value and restored without changing input", () => {
-    const { store, project } = fixture();
-    store.updateProjectDisplayPreferences(OWNER, project.id, {
-      idempotencyKey: "settings",
-      displayPreferences: { ...defaultProjectIssueDisplaySettings(), order: "updated_asc" },
-    });
-    const snapshot = store.toSnapshot();
-    const before = structuredClone(snapshot);
-    const persisted = encodeStoreSnapshot(snapshot) as OrbitStoreSnapshot;
-    expect(persisted.projectDisplayPreferences[0].settings.order).toBe("updated_desc");
-    expect(decodeStoreSnapshot(persisted)).toEqual(snapshot);
-    expect(snapshot).toEqual(before);
-  });
-});
-
-it.each([
-  ["updated_asc", "updated_desc"],
-  ["created_asc", "created_desc"],
-  ["title_desc", "title_asc"],
-  ["status_desc", "status_asc"],
-  ["priority_asc", "priority_desc"],
-  ["due_desc", "due_asc"],
-] as const)("[同値分割] project %s projects to %s", (order: ProjectIssueDisplayOrder, legacy) => {
-  const { store, project } = fixture();
-  store.updateProjectDisplayPreferences(OWNER, project.id, {
-    idempotencyKey: "sort",
-    displayPreferences: { ...defaultProjectIssueDisplaySettings(), order, dueFilter: "next7" },
-  });
-  const saved = encodeStoreSnapshot(store.toSnapshot()) as OrbitStoreSnapshot;
-  expect(saved.projectDisplayPreferences[0].settings).toMatchObject({
-    order: legacy,
-    dueFilter: "upcoming",
-  });
-  expect(decodeStoreSnapshot(saved)).toEqual(store.toSnapshot());
-});
 it("[同値分割] next7 search and saved view project only due and restore original query", () => {
   const { store } = fixture();
   store.recordRecentSearch(OWNER, { text: "fixture", filter: { due: "next7" } }, "search");
@@ -83,55 +43,55 @@ type RawRecord = Record<string, unknown>;
 function raw(value: object): RawRecord {
   return value as unknown as RawRecord;
 }
-function newProjectSnapshot() {
-  const { store, project } = fixture();
-  store.updateProjectDisplayPreferences(OWNER, project.id, {
-    idempotencyKey: "advanced",
-    displayPreferences: {
-      ...defaultProjectIssueDisplaySettings(),
-      order: "title_desc",
-      dueFilter: "next7",
-    },
-  });
+function newViewSnapshot() {
+  const { store } = fixture();
+  store.createView(OWNER, { idempotencyKey: "advanced", name: "Advanced", query: viewQuery });
   return store.toSnapshot();
+}
+function viewCreateReceipt(snapshot: OrbitStoreSnapshot) {
+  return snapshot.receipts.find((item) => item.operation === "view.create")!;
 }
 it.each([
   { changed: false, receipt: "none", restored: true },
   { changed: true, receipt: "none", restored: false },
   { changed: false, receipt: "same", restored: false },
   { changed: true, receipt: "same", restored: false },
+  { changed: false, receipt: "updateWithQuery", restored: false },
+  { changed: false, receipt: "updateWithoutQuery", restored: true },
   { changed: false, receipt: "owner", restored: true },
   { changed: false, receipt: "record", restored: true },
   { changed: false, receipt: "operation", restored: true },
   { changed: false, receipt: "purge", restored: true },
 ])(
-  "[デシジョンテーブル] legacy anchor=$changed receipt=$receipt restore=$restored",
+  "[デシジョンテーブル] legacy Saved View anchor=$changed receipt=$receipt restore=$restored",
   ({ changed, receipt, restored }) => {
-    const saved = encodeStoreSnapshot(newProjectSnapshot()) as OrbitStoreSnapshot;
-    if (changed) saved.projectDisplayPreferences[0].settings.filterText = "Legacy change";
+    const saved = encodeStoreSnapshot(newViewSnapshot()) as OrbitStoreSnapshot;
+    const viewId = saved.views[0].id;
+    if (changed) saved.views[0].query.filter.text = "Legacy change";
     if (receipt === "purge") saved.receipts = [];
     else if (receipt !== "none") {
-      const additional = structuredClone(
-        saved.receipts.find((item) => item.operation === "project.displayPreferences.update")!,
-      );
+      const additional = structuredClone(viewCreateReceipt(saved));
       additional.idempotencyKey = "legacy-save";
       delete raw(additional)[META];
-      if (receipt === "owner") additional.userId = "other-owner";
-      if (receipt === "record") {
-        additional.response = { ...raw(additional.response as object), id: "other-preference" };
-        additional.requestHash = 'project.displayPreferences.update\n{"projectId":"other-project"}';
+      if (receipt === "updateWithQuery" || receipt === "updateWithoutQuery") {
+        additional.operation = "view.update";
+        additional.requestHash = `view.update\n${JSON.stringify(
+          receipt === "updateWithQuery"
+            ? { viewId, query: { ...viewQuery, filter: { due: "upcoming" } } }
+            : { viewId, name: "Renamed" },
+        )}`;
       }
-      if (receipt === "operation") additional.operation = "project.update";
+      if (receipt === "owner") additional.userId = "other-owner";
+      if (receipt === "record")
+        additional.response = { ...raw(additional.response as object), id: "other-view" };
+      if (receipt === "operation") additional.operation = "view.delete";
       saved.receipts.push(additional);
     }
     const decoded = decodeStoreSnapshot(saved) as OrbitStoreSnapshot;
-    expect(decoded.projectDisplayPreferences[0].settings.order).toBe(
-      restored ? "title_desc" : "title_asc",
-    );
-    expect(decoded.projectDisplayPreferences[0].settings.filterText).toBe(
-      changed ? "Legacy change" : "",
-    );
-    expect(raw(decoded.projectDisplayPreferences[0])).not.toHaveProperty(META);
+    expect(decoded.views[0].query.filter.due).toBe(restored ? "next7" : "upcoming");
+    expect(decoded.views[0].query.filter.text).toBe(changed ? "Legacy change" : undefined);
+    expect(decoded.views[0].query.layout).toEqual(viewQuery.layout);
+    expect(raw(decoded.views[0])).not.toHaveProperty(META);
   },
 );
 
@@ -149,16 +109,15 @@ it.each([
 ])(
   "[同値分割] invalid metadata %s fails closed with a fixed error and leaves input intact",
   (fault) => {
-    const saved = encodeStoreSnapshot(newProjectSnapshot()) as OrbitStoreSnapshot;
-    const item = raw(saved.projectDisplayPreferences[0]);
+    const saved = encodeStoreSnapshot(newViewSnapshot()) as OrbitStoreSnapshot;
+    const item = raw(saved.views[0]);
     const meta = raw(item[META] as object);
     if (fault === "version") meta.version = 2;
-    if (fault === "kind") meta.kind = "views";
+    if (fault === "kind") meta.kind = "recentSearches";
     if (fault === "owner") meta.userId = "other-owner";
     if (fault === "recordId") meta.recordId = "other-record";
-    if (fault === "value") meta.value = { order: "secret-invalid" };
-    if (fault === "anchor")
-      raw(raw(meta.anchor as object).settings as object).order = "created_desc";
+    if (fault === "value") meta.value = { ...viewQuery, order: "secret-invalid" };
+    if (fault === "anchor") raw(raw(meta.anchor as object).query as object).order = "created";
     if (fault === "anchorOwner") raw(meta.anchor as object).userId = "other-owner";
     if (fault === "receiptKeys") meta.receiptKeys = [42];
     if (fault === "null") item[META] = null;
@@ -172,11 +131,7 @@ it.each([
 );
 
 it("[状態遷移] persisted receipt responses stay legacy-readable and new retries restore even after records are deleted", () => {
-  const { store, project } = fixture();
-  store.updateProjectDisplayPreferences(OWNER, project.id, {
-    idempotencyKey: "project-save",
-    displayPreferences: { ...defaultProjectIssueDisplaySettings(), order: "due_desc" },
-  });
+  const { store } = fixture();
   store.recordRecentSearch(OWNER, { text: "fixture", filter: { due: "next7" } }, "search-save");
   const view = store.createView(OWNER, {
     idempotencyKey: "view-save",
@@ -198,31 +153,26 @@ it("[状態遷移] persisted receipt responses stay legacy-readable and new retr
     expect(receipt.createdAt).toBe(source.createdAt);
     expect(receipt.expiresAt).toBe(source.expiresAt);
     const response = raw(receipt.response as object);
-    if (receipt.operation === "project.displayPreferences.update")
-      expect(raw(response.settings as object).order).toBe("due_asc");
-    else expect(raw(raw(response.query as object).filter as object).due).toBe("upcoming");
+    expect(raw(raw(response.query as object).filter as object).due).toBe("upcoming");
   }
-  saved.projectDisplayPreferences = [];
   saved.recentSearches = [];
   saved.views = [];
   const decoded = decodeStoreSnapshot(saved) as OrbitStoreSnapshot;
   expect(decoded.receipts).toEqual(original.receipts);
 });
 it("[状態遷移] an old-created Receipt containing cloned inner metadata returns legacy response without metadata", () => {
-  const saved = encodeStoreSnapshot(newProjectSnapshot()) as OrbitStoreSnapshot;
-  const old = structuredClone(
-    saved.receipts.find((item) => item.operation === "project.displayPreferences.update")!,
-  );
+  const saved = encodeStoreSnapshot(newViewSnapshot()) as OrbitStoreSnapshot;
+  const old = structuredClone(viewCreateReceipt(saved));
   old.idempotencyKey = "legacy-retry";
   delete raw(old)[META];
-  old.response = structuredClone(saved.projectDisplayPreferences[0]);
+  old.response = structuredClone(saved.views[0]);
   saved.receipts.push(old);
   const decoded = decodeStoreSnapshot(saved) as OrbitStoreSnapshot;
   const response = raw(
     decoded.receipts.find((item) => item.idempotencyKey === "legacy-retry")!.response as object,
   );
   expect(response).not.toHaveProperty(META);
-  expect(raw(response.settings as object).order).toBe("title_asc");
+  expect(raw(raw(response.query as object).filter as object).due).toBe("upcoming");
 });
 
 it.each(["rename", "layout", "querySame", "queryChanged"])(
@@ -349,9 +299,8 @@ it.each(["recentSearches", "views", "receipts"] as const)(
   },
 );
 it("[同値分割] invalid non-JSON metadata anchor is rejected with the fixed error", () => {
-  const saved = encodeStoreSnapshot(newProjectSnapshot()) as OrbitStoreSnapshot;
-  raw(raw(raw(saved.projectDisplayPreferences[0])[META] as object).anchor as object).future =
-    Number.POSITIVE_INFINITY;
+  const saved = encodeStoreSnapshot(newViewSnapshot()) as OrbitStoreSnapshot;
+  raw(raw(raw(saved.views[0])[META] as object).anchor as object).future = Number.POSITIVE_INFINITY;
   expect(() => decodeStoreSnapshot(saved)).toThrow(
     new Error("Invalid OrbitStore rollback metadata"),
   );
@@ -360,13 +309,11 @@ it("[同値分割] invalid non-JSON metadata anchor is rejected with the fixed e
 it.each(["version", "owner", "operation"])(
   "[同値分割] old Receipt inner metadata %s is validated before stripping",
   (fault) => {
-    const saved = encodeStoreSnapshot(newProjectSnapshot()) as OrbitStoreSnapshot;
-    const old = structuredClone(
-      saved.receipts.find((item) => item.operation === "project.displayPreferences.update")!,
-    );
+    const saved = encodeStoreSnapshot(newViewSnapshot()) as OrbitStoreSnapshot;
+    const old = structuredClone(viewCreateReceipt(saved));
     old.idempotencyKey = "old-inner-invalid";
     delete raw(old)[META];
-    old.response = structuredClone(saved.projectDisplayPreferences[0]);
+    old.response = structuredClone(saved.views[0]);
     const inner = raw(raw(old.response as object)[META] as object);
     if (fault === "version") inner.version = 2;
     if (fault === "owner") inner.userId = "different-owner";
@@ -379,11 +326,7 @@ it.each(["version", "owner", "operation"])(
 );
 
 function boundarySnapshot() {
-  const { store, project } = fixture();
-  store.updateProjectDisplayPreferences(OWNER, project.id, {
-    idempotencyKey: "boundary-settings",
-    displayPreferences: { ...defaultProjectIssueDisplaySettings(), order: "updated_asc" },
-  });
+  const { store } = fixture();
   store.recordRecentSearch(
     OWNER,
     { text: "boundary", filter: { due: "next7" } },
@@ -392,24 +335,17 @@ function boundarySnapshot() {
   store.createView(OWNER, { idempotencyKey: "boundary-view", name: "Boundary", query: viewQuery });
   return encodeStoreSnapshot(store.toSnapshot()) as OrbitStoreSnapshot;
 }
-it.each(["userId", "recordId", "projectId", "viewName", "requestHash", "receiptKey"])(
+it.each(["userId", "recordId", "viewName", "requestHash", "receiptKey"])(
   "[境界値] empty %s remains invalid when record and metadata identities agree",
   (field) => {
     const saved = boundarySnapshot();
     const item = raw(
-      field === "viewName"
-        ? saved.views[0]
-        : field === "requestHash" || field === "receiptKey"
-          ? saved.receipts.find(
-              (receipt) => receipt.operation === "project.displayPreferences.update",
-            )!
-          : saved.projectDisplayPreferences[0],
+      field === "requestHash" || field === "receiptKey" ? viewCreateReceipt(saved) : saved.views[0],
     );
     const meta = raw(item[META] as object);
     const anchor = raw(meta.anchor as object);
     if (field === "userId") item.userId = meta.userId = anchor.userId = "";
     if (field === "recordId") item.id = meta.recordId = anchor.id = "";
-    if (field === "projectId") item.projectId = anchor.projectId = "";
     if (field === "viewName") item.name = anchor.name = "";
     if (field === "requestHash") item.requestHash = anchor.requestHash = "";
     if (field === "receiptKey") item.idempotencyKey = meta.recordId = anchor.idempotencyKey = "";
@@ -429,12 +365,12 @@ it.each([
 ])("[境界値] receipt keys $keys accepted=$accepted", ({ keys, accepted }) => {
   const saved = boundarySnapshot();
   saved.receipts = [];
-  raw(raw(saved.projectDisplayPreferences[0])[META] as object).receiptKeys = keys;
+  raw(raw(saved.views[0])[META] as object).receiptKeys = keys;
   const before = structuredClone(saved);
   if (accepted) {
     const decoded = decodeStoreSnapshot(saved) as OrbitStoreSnapshot;
-    expect(decoded.projectDisplayPreferences[0].settings.order).toBe("updated_asc");
-    expect(raw(decoded.projectDisplayPreferences[0])).not.toHaveProperty(META);
+    expect(decoded.views[0].query.filter.due).toBe("next7");
+    expect(raw(decoded.views[0])).not.toHaveProperty(META);
   } else {
     expect(() => decodeStoreSnapshot(saved)).toThrow(
       new Error("Invalid OrbitStore rollback metadata"),
@@ -443,7 +379,6 @@ it.each([
   expect(saved).toEqual(before);
 });
 const timestampFields = [
-  ["projectDisplayPreferences", "updatedAt"],
   ["recentSearches", "searchedAt"],
   ["views", "createdAt"],
   ["views", "updatedAt"],
@@ -465,22 +400,13 @@ it.each(
   ),
 )("[境界値] $kind.$field=$value accepted=$accepted", ({ kind, field, value, accepted }) => {
   const saved = boundarySnapshot();
-  const item = raw(
-    kind === "receipts"
-      ? saved.receipts.find((receipt) => receipt.operation === "project.displayPreferences.update")!
-      : saved[kind][0],
-  );
+  const item = raw(kind === "receipts" ? viewCreateReceipt(saved) : saved[kind][0]);
   const meta = raw(item[META] as object);
   item[field] = raw(meta.anchor as object)[field] = value;
   const before = structuredClone(saved);
   if (accepted) {
     const decoded = decodeStoreSnapshot(saved) as OrbitStoreSnapshot;
-    const restored =
-      kind === "receipts"
-        ? decoded.receipts.find(
-            (receipt) => receipt.operation === "project.displayPreferences.update",
-          )!
-        : decoded[kind][0];
+    const restored = kind === "receipts" ? viewCreateReceipt(decoded) : decoded[kind][0];
     expect(raw(restored)[field]).toBe(value);
     expect(raw(restored)).not.toHaveProperty(META);
   } else {

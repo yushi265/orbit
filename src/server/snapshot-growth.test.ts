@@ -1,11 +1,14 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import { describe, expect, it } from "vitest";
 import { readStoreSnapshot, writeStoreSnapshot } from "../db/repositories/store-snapshot";
-import { defaultProjectIssueDisplaySettings } from "../shared/contracts/project-display";
 import { json, withOwner } from "./http";
 import { ServiceError } from "./errors";
 import { OrbitStore, type OrbitStoreSnapshot } from "./store";
 import { encodeStoreSnapshot } from "./store-snapshot-compat";
+import {
+  LEGACY_PROJECT_DISPLAY_OPERATION,
+  withLegacyProjectDisplay,
+} from "./legacy-project-display.test-fixtures";
 import { openStoreSession } from "./store-session";
 import { FakeD1 } from "./store-session.test-fixtures";
 
@@ -97,23 +100,19 @@ describe("Receipt TTL と pruneExpiredReceipts", () => {
 });
 
 describe("D1 Session の Receipt 自動削除", () => {
-  async function seeded(options: { rollbackSetting?: boolean } = {}) {
+  async function seeded(options: { legacyDisplay?: boolean } = {}) {
     const database = new FakeD1() as unknown as D1Database;
     const seed = new OrbitStore(() => Date.now() - 10 * DAY);
     seed.ensureOwner(OWNER, "owner@example.com");
     seed.ensureUpcomingCycles(OWNER);
     seed.createIssue(OWNER, { idempotencyKey: "old-receipt", title: "old" });
-    let projectId = "";
-    if (options.rollbackSetting) {
+    let snapshot = seed.toSnapshot();
+    if (options.legacyDisplay) {
       const project = seed.createProject(OWNER, { idempotencyKey: "project", name: "P" });
-      projectId = project.id;
-      seed.updateProjectDisplayPreferences(OWNER, project.id, {
-        idempotencyKey: "pref",
-        displayPreferences: { ...defaultProjectIssueDisplaySettings(), order: "title_desc" },
-      });
+      snapshot = withLegacyProjectDisplay(seed.toSnapshot(), OWNER, project.id, Date.now());
     }
-    await writeStoreSnapshot(database, OWNER, 0, encodeStoreSnapshot(seed.toSnapshot()), T0);
-    return { database, projectId, environment: { APP_ENV: "production", DB: database } };
+    await writeStoreSnapshot(database, OWNER, 0, encodeStoreSnapshot(snapshot), T0);
+    return { database, environment: { APP_ENV: "production", DB: database } };
   }
 
   it("[レイヤー内結合] 期限切れReceiptを含むSnapshot+Mutation成功で、期限切れは消え新Receiptが残る", async () => {
@@ -166,23 +165,20 @@ describe("D1 Session の Receipt 自動削除", () => {
     ).toContain("old-receipt");
   });
 
-  it("[レイヤー内結合] rollback互換metaを持つSnapshotで、関連Receipt削除後も新設定が復元され、保存形状が維持される", async () => {
-    const { database, projectId, environment } = await seeded({ rollbackSetting: true });
+  it("[レイヤー内結合] 旧Project表示設定を持つSnapshotは、次の保存で表示設定と専用Receiptが消え、他の保存は通る", async () => {
+    const { database, environment } = await seeded({ legacyDisplay: true });
     const session = await openStoreSession(OWNER, "owner@example.com", environment);
     session.store.createIssue(OWNER, { idempotencyKey: "fresh", title: "fresh" });
     await session.persist();
 
-    const saved = (await readStoreSnapshot(database, OWNER))!.snapshot as OrbitStoreSnapshot;
-    expect(saved.receipts.some((receipt) => receipt.idempotencyKey === "pref")).toBe(false);
-    const fresh = saved.receipts.find((receipt) => receipt.idempotencyKey === "fresh")!;
+    const saved = (await readStoreSnapshot(database, OWNER))!.snapshot as Record<string, unknown>;
+    expect(Object.hasOwn(saved, "projectDisplayPreferences")).toBe(false);
+    const receipts = (saved as unknown as OrbitStoreSnapshot).receipts;
+    expect(receipts.some((receipt) => receipt.operation === LEGACY_PROJECT_DISPLAY_OPERATION)).toBe(
+      false,
+    );
+    const fresh = receipts.find((receipt) => receipt.idempotencyKey === "fresh")!;
     expect(fresh.requestHash.startsWith("issue.create\n")).toBe(true);
-    expect(fresh.response).toBeDefined();
-
-    const reloaded = await openStoreSession(OWNER, "owner@example.com", environment);
-    const settings = reloaded.store
-      .toSnapshot()
-      .projectDisplayPreferences.find((item) => item.projectId === projectId)?.settings;
-    expect(settings?.order).toBe("title_desc");
   });
 });
 

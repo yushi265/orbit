@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from "vitest";
 import { readStoreSnapshot, writeStoreSnapshot } from "../db/repositories/store-snapshot";
 import { ServiceError } from "./errors";
 import { withOwner, json } from "./http";
-import { defaultProjectIssueDisplaySettings } from "../shared/contracts/project-display";
 import { encodeStoreSnapshot } from "./store-snapshot-compat";
 import { openStoreSession } from "./store-session";
 import { FakeD1 } from "./store-session.test-fixtures";
@@ -646,26 +645,24 @@ it("[同値分割] localのDB欠落・不正JSON・不正Snapshot・書込例外
   }
 });
 
+const compatViewQuery = {
+  mode: "list" as const,
+  filter: { due: "next7" as const },
+  showEmptyGroups: false,
+  order: "updated" as const,
+  layout: { priority: true },
+  limit: 100,
+};
+
 it.each(["local", "production"])(
-  "[レイヤー内結合] %s D1 stores legacy settings but bootstrap and retries restore new settings without metadata",
+  "[レイヤー内結合] %s D1 stores a legacy Saved View query but bootstrap and retries restore the new query without metadata",
   async (APP_ENV) => {
     const database = new FakeD1() as unknown as D1Database;
     const environment = { APP_ENV, ORBIT_STORAGE: "d1", DB: database };
     const owner = "owner-compat-session";
     const first = await openStoreSession(owner, "compat@example.com", environment);
-    const project = first.store.createProject(owner, {
-      idempotencyKey: "compat-project",
-      name: "Compatibility",
-    });
-    const input = {
-      idempotencyKey: "compat-settings",
-      displayPreferences: {
-        ...defaultProjectIssueDisplaySettings(),
-        order: "priority_asc" as const,
-        dueFilter: "next7" as const,
-      },
-    };
-    const updated = first.store.updateProjectDisplayPreferences(owner, project.id, input);
+    const input = { idempotencyKey: "compat-view", name: "Seven days", query: compatViewQuery };
+    const created = first.store.createView(owner, input);
     first.store.createIssue(owner, {
       idempotencyKey: "compat-issue",
       title: "Date carrier",
@@ -673,28 +670,20 @@ it.each(["local", "production"])(
     });
     await first.persist();
     const persisted = await readStoreSnapshot(database, owner);
-    expect(
-      (persisted!.snapshot as OrbitStoreSnapshot).projectDisplayPreferences[0].settings,
-    ).toMatchObject({ order: "priority_desc", dueFilter: "upcoming" });
+    expect((persisted!.snapshot as OrbitStoreSnapshot).views[0].query.filter.due).toBe("upcoming");
     expect(persisted!.version).toBe(1);
     const second = await openStoreSession(owner, "compat@example.com", environment);
     expect(second.needsInitialPersist).toBe(false);
-    expect(second.store.updateProjectDisplayPreferences(owner, project.id, input)).toEqual(updated);
-    expect(second.store.bootstrap(owner).projectDisplayPreferences[0].settings).toMatchObject({
-      order: "priority_asc",
-      dueFilter: "next7",
-    });
+    expect(second.store.createView(owner, input)).toEqual(created);
+    expect(second.store.bootstrap(owner).views[0].query.filter.due).toBe("next7");
     expect(second.store.listIssues(owner)[0].dueAt).toBe(1_800_007_200_000);
     expect(JSON.stringify(second.store.toSnapshot())).not.toContain("__orbitRollback");
     expect(JSON.stringify(second.store.bootstrap(owner))).not.toContain("__orbitRollback");
     await second.persist();
     expect((await readStoreSnapshot(database, owner))!.version).toBe(1);
-    expect(() =>
-      second.store.updateProjectDisplayPreferences(owner, project.id, {
-        ...input,
-        displayPreferences: { ...input.displayPreferences, order: "priority_desc" },
-      }),
-    ).toThrowError(expect.objectContaining({ code: "IDEMPOTENCY_KEY_REUSED" }));
+    expect(() => second.store.createView(owner, { ...input, name: "Different" })).toThrowError(
+      expect.objectContaining({ code: "IDEMPOTENCY_KEY_REUSED" }),
+    );
   },
 );
 it.each(["local", "production"])(
@@ -705,16 +694,13 @@ it.each(["local", "production"])(
     const store = new OrbitStore(() => 1_800_000_000_000);
     store.ensureOwner(owner, "compat@example.com");
     store.ensureUpcomingCycles(owner);
-    const project = store.createProject(owner, {
-      idempotencyKey: "corrupt-project",
+    store.createView(owner, {
+      idempotencyKey: "corrupt-view",
       name: "Corruption",
-    });
-    store.updateProjectDisplayPreferences(owner, project.id, {
-      idempotencyKey: "corrupt-settings",
-      displayPreferences: { ...defaultProjectIssueDisplaySettings(), order: "created_asc" },
+      query: compatViewQuery,
     });
     const saved = encodeStoreSnapshot(store.toSnapshot()) as OrbitStoreSnapshot;
-    const item = saved.projectDisplayPreferences[0] as unknown as Record<string, unknown>;
+    const item = saved.views[0] as unknown as Record<string, unknown>;
     (item.__orbitRollback as Record<string, unknown>).version = 999;
     await writeStoreSnapshot(database, owner, 0, saved, 1_800_000_000_000);
     const before = await readStoreSnapshot(database, owner);
@@ -738,18 +724,16 @@ it.each([
     const store = new OrbitStore(() => 1_800_000_000_000);
     store.ensureOwner(owner, "compat@example.com");
     store.ensureUpcomingCycles(owner);
-    const project = store.createProject(owner, { idempotencyKey: "inner-project", name: "Inner" });
-    store.updateProjectDisplayPreferences(owner, project.id, {
-      idempotencyKey: "inner-settings",
-      displayPreferences: { ...defaultProjectIssueDisplaySettings(), order: "created_asc" },
+    store.createView(owner, {
+      idempotencyKey: "inner-view",
+      name: "Inner",
+      query: compatViewQuery,
     });
     const saved = encodeStoreSnapshot(store.toSnapshot()) as OrbitStoreSnapshot;
-    const old = structuredClone(
-      saved.receipts.find((item) => item.operation === "project.displayPreferences.update")!,
-    );
+    const old = structuredClone(saved.receipts.find((item) => item.operation === "view.create")!);
     old.idempotencyKey = "legacy-inner";
     delete (old as unknown as Record<string, unknown>).__orbitRollback;
-    old.response = structuredClone(saved.projectDisplayPreferences[0]);
+    old.response = structuredClone(saved.views[0]);
     const inner = (old.response as Record<string, unknown>).__orbitRollback as Record<
       string,
       unknown

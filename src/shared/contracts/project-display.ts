@@ -44,18 +44,10 @@ export const projectIssueDisplaySettingsSchema = z.strictObject({
   order: projectIssueDisplayOrderSchema,
 });
 
-export const projectDisplayPreferencesMutationSchema = z.strictObject({
-  idempotencyKey: z.string().min(1).max(200),
-  displayPreferences: projectIssueDisplaySettingsSchema,
-});
-
 export type ProjectIssueDisplayMode = z.infer<typeof projectIssueDisplayModeSchema>;
 export type ProjectIssueDisplayOrder = z.infer<typeof projectIssueDisplayOrderSchema>;
 export type ProjectIssueDueFilter = z.infer<typeof projectIssueDueFilterSchema>;
 export type ProjectIssueDisplaySettings = z.infer<typeof projectIssueDisplaySettingsSchema>;
-export type ProjectDisplayPreferencesMutation = z.infer<
-  typeof projectDisplayPreferencesMutationSchema
->;
 
 export function defaultProjectIssueDisplaySettings(): ProjectIssueDisplaySettings {
   return {
@@ -71,4 +63,3 @@ export function defaultProjectIssueDisplaySettings(): ProjectIssueDisplaySetting
 }
 
 export const ProjectIssueDisplaySettingsSchema = projectIssueDisplaySettingsSchema;
-export const ProjectDisplayPreferencesMutationSchema = projectDisplayPreferencesMutationSchema;
